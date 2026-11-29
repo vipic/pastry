@@ -4695,6 +4695,23 @@
         }
       }
     },
+    "help.shortcut.toggle_favorites_tab": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换全部 / 收藏标签"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle All / Favorites tabs"
+          }
+        }
+      }
+    },
     "help.shortcut.delete_selected": {
       "extractionState": "manual",
       "localizations": {

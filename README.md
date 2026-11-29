@@ -50,6 +50,7 @@ Vibe 的产物，但细节经过实际使用打磨。布局参考了 [Paste](htt
 | 唤起 / 关闭面板 | `Command + Shift + V` |
 | 搜索 | `/`、`Command + F` 或 `Tab` |
 | 快速粘贴 | `Command + 1...9` |
+| 切换全部 / 收藏标签 | `Command + Shift + P` |
 | 移动选择 | 方向键 |
 | 粘贴选中 | `Enter` |
 | 删除选中 | `Delete` |

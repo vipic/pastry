@@ -113,6 +113,13 @@ final class OverlayKeyboardRouter {
             return event
         }
 
+        // ⌘⇧P 切换「全部 / 收藏」标签；搜索框拥有键盘时同样生效，
+        // 因为“在收藏里搜索”是高频路径，且不改变查询内容。
+        if Self.isToggleFavoritesTabShortcut(keyCode: event.keyCode, modifierFlags: event.modifierFlags) {
+            NotificationCenter.default.post(name: .overlayToggleFavoritesTab, object: nil)
+            return nil
+        }
+
         if owner == .searchField {
             // 搜索时 Tab 将键盘焦点交给结果卡片；卡片间移动由左右箭头负责。
             if event.keyCode == 48,
@@ -271,6 +278,17 @@ final class OverlayKeyboardRouter {
 
     static func cmdNumberIndex(keyCode: UInt16) -> Int? {
         cmdNumberMap[keyCode]
+    }
+
+    /// ⌘⇧P：切换「全部 / 收藏」标签。⌘P 已用于收藏当前条目，
+    /// 因此标签切换必须带 Shift，且不能叠加 Option / Control。
+    static func isToggleFavoritesTabShortcut(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> Bool {
+        keyCode == 35
+            && modifierFlags.contains([.command, .shift])
+            && modifierFlags.intersection([.option, .control]).isEmpty
     }
 
     static func shouldConsumeAlertKeyDown(keyCode: UInt16) -> Bool {

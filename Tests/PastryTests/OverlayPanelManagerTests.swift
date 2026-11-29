@@ -61,6 +61,28 @@ final class OverlayPanelManagerTests: XCTestCase {
         XCTAssertNil(OverlayPanelManager.cmdNumberIndex(keyCode: 48))  // Tab
     }
 
+    // MARK: - ⌘⇧P 切换收藏标签
+
+    func testToggleFavoritesTabShortcutRequiresCommandShiftP() {
+        XCTAssertTrue(OverlayKeyboardRouter.isToggleFavoritesTabShortcut(
+            keyCode: 35, modifierFlags: [.command, .shift]
+        ))
+        // ⌘P 已用于收藏当前条目，不能复用。
+        XCTAssertFalse(OverlayKeyboardRouter.isToggleFavoritesTabShortcut(
+            keyCode: 35, modifierFlags: [.command]
+        ))
+        // 叠加 Option / Control 时交给系统或输入法处理。
+        XCTAssertFalse(OverlayKeyboardRouter.isToggleFavoritesTabShortcut(
+            keyCode: 35, modifierFlags: [.command, .shift, .option]
+        ))
+        XCTAssertFalse(OverlayKeyboardRouter.isToggleFavoritesTabShortcut(
+            keyCode: 35, modifierFlags: [.command, .shift, .control]
+        ))
+        XCTAssertFalse(OverlayKeyboardRouter.isToggleFavoritesTabShortcut(
+            keyCode: 0, modifierFlags: [.command, .shift]
+        ))
+    }
+
     // MARK: - IME 拼写时 Enter 放行（中文拼音按回车确认英文上屏）
 
 

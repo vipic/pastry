@@ -210,6 +210,8 @@ extension Notification.Name {
     static let overlayCopySelected = Notification.Name("overlayCopySelected")
     /// ⌘P：切换选中条目收藏
     static let overlayToggleFavorite = Notification.Name("overlayToggleFavorite")
+    /// ⌘⇧P：切换「全部 / 收藏」标签
+    static let overlayToggleFavoritesTab = Notification.Name("overlayToggleFavoritesTab")
     /// 粘贴因缺少辅助功能权限被中止 — 刷新托盘 banner
     static let overlayAccessibilityDenied = Notification.Name("overlayAccessibilityDenied")
     /// userInfo["delta"]: CGFloat — 横向卡带滚动位移（侧轮微调；普通滚轮快速浏览）
@@ -490,6 +492,9 @@ struct OverlayView: View {
             .onReceive(NotificationCenter.default.publisher(for: .overlayToggleFavorite)) { _ in
                 handleToggleFavorite()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .overlayToggleFavoritesTab)) { _ in
+                handleToggleFavoritesTab()
+            }
             .onChange(of: showSearch) { onShowSearchChanged() }
             .onChange(of: showFilterPopover) { _, isPresented in
                 OverlayPanelManager.shared.isFilterPopoverActive = isPresented
@@ -540,6 +545,13 @@ struct OverlayView: View {
         } else {
             OverlayPanelManager.shared.hideAndPasteMultiple(selected)
         }
+    }
+
+    /// ⌘⇧P：在「全部 / 收藏」标签间切换；选择与滚动沿用结果变化后的默认首项。
+    private func handleToggleFavoritesTab() {
+        guard !showDeleteConfirm else { return }
+        store.pinTab = store.pinTab == .pinned ? .all : .pinned
+        selectFirstVisibleCard()
     }
 
     private func handleDeleteSelectedRequest() {
