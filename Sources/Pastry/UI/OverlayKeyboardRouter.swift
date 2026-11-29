@@ -30,7 +30,11 @@ final class OverlayKeyboardRouter {
         remove()
 
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handleKeyDown(event) ?? event
+            // 不能用 `self?.handleKeyDown(event) ?? event`：可选链会把“self 已释放”与
+            // “已消费返回 nil”压平成同一个 nil，`??` 随后把事件又还给系统，使被消费的
+            // 按键继续进入面板的 keyRoute；面板不认识的组合键（如 ⌘⇧P）会触发系统提示音。
+            guard let self else { return event }
+            return self.handleKeyDown(event)
         }
 
         flagsChangedMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
@@ -62,7 +66,8 @@ final class OverlayKeyboardRouter {
         setCommandBadgesVisible(false)
     }
 
-    private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+    /// 返回 nil 表示事件已被面板消费，不再继续派发。
+    func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         let owner = keyboardOwner()
 
         // Esc：筛选气泡 → 预览 popover → 搜索栏 → 关闭面板（逐层收起）

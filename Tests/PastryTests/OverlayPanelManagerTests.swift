@@ -83,6 +83,85 @@ final class OverlayPanelManagerTests: XCTestCase {
         ))
     }
 
+    // MARK: - 本地键盘监听的事件消费
+
+    /// 回归：⌘⇧P 必须由监听层返回 nil 消费掉。
+    /// 若监听闭包把已消费的 nil 又 `?? event` 还给系统，面板会在 keyRoute 未覆盖该
+    /// 组合键时落到 `super.keyDown`，播放系统提示音。
+    func testToggleFavoritesTabShortcutIsConsumedByKeyboardMonitor() throws {
+        let router = OverlayKeyboardRouter(
+            isAlertActive: { false },
+            isSearchActive: { false },
+            keyboardOwner: { .overlayNavigation }
+        )
+        let notified = expectation(forNotification: .overlayToggleFavoritesTab, object: nil)
+        let event = try makeKeyEvent(keyCode: 35, modifierFlags: [.command, .shift])
+
+        XCTAssertNil(router.handleKeyDown(event), "被消费的快捷键不应继续派发给面板")
+        wait(for: [notified], timeout: 1)
+    }
+
+    /// 搜索框拥有键盘时切换标签仍然生效，并同样被监听层消费。
+    func testToggleFavoritesTabWorksWhileSearchFieldOwnsKeyboard() throws {
+        let router = OverlayKeyboardRouter(
+            isAlertActive: { false },
+            isSearchActive: { true },
+            keyboardOwner: { .searchField }
+        )
+        let notified = expectation(forNotification: .overlayToggleFavoritesTab, object: nil)
+        let event = try makeKeyEvent(keyCode: 35, modifierFlags: [.command, .shift])
+
+        XCTAssertNil(router.handleKeyDown(event))
+        wait(for: [notified], timeout: 1)
+    }
+
+    /// ⌘P 保持收藏当前条目，带 Shift 时不再进入该分支。
+    func testPlainCommandPFavoriteShortcutStillRoutesToFavoriteToggle() throws {
+        let router = OverlayKeyboardRouter(
+            isAlertActive: { false },
+            isSearchActive: { false },
+            keyboardOwner: { .overlayNavigation }
+        )
+        let favoriteNotified = expectation(forNotification: .overlayToggleFavorite, object: nil)
+        let favoritesTabNotified = expectation(forNotification: .overlayToggleFavoritesTab, object: nil)
+        favoritesTabNotified.isInverted = true
+        let event = try makeKeyEvent(keyCode: 35, modifierFlags: [.command])
+
+        XCTAssertNil(router.handleKeyDown(event))
+        wait(for: [favoriteNotified, favoritesTabNotified], timeout: 1)
+    }
+
+    /// 搜索框中的普通输入必须归还系统，不能被面板吞掉。
+    func testSearchFieldStillReceivesPlainTyping() throws {
+        let router = OverlayKeyboardRouter(
+            isAlertActive: { false },
+            isSearchActive: { true },
+            keyboardOwner: { .searchField }
+        )
+        let event = try makeKeyEvent(keyCode: 0, modifierFlags: [], characters: "a")
+
+        XCTAssertNotNil(router.handleKeyDown(event))
+    }
+
+    private func makeKeyEvent(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        characters: String = "p"
+    ) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifierFlags,
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters.lowercased(),
+            isARepeat: false,
+            keyCode: keyCode
+        ))
+    }
+
     // MARK: - IME 拼写时 Enter 放行（中文拼音按回车确认英文上屏）
 
 
