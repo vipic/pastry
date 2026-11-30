@@ -19,6 +19,7 @@ private enum Local {
 // MARK: - 更新状态
 
 enum UpdateState {
+    case lastKnown(String?) // 仅上次成功获取的远端版本；nil 表示尚无记录
     case upToDate(version: String, build: String, lastCheckDate: Date?, lastReleaseNotes: String?)
     case updateAvailable(result: UpdateChecker.UpdateResult)
     case checking
@@ -86,6 +87,8 @@ struct UpdateView: View {
     private var headingRow: some View {
         HStack(spacing: 8) {
             switch state {
+            case .lastKnown(let latest):
+                Text(latest.map { L10n["update.last_known", $0] } ?? L10n["update.unchecked"])
             case .upToDate:
                 Text(L10n["update.up_to_date"])
                     .font(.system(size: UIConstants.TypeSize.title2, weight: .semibold))
@@ -160,7 +163,7 @@ struct UpdateView: View {
             }
             .font(.system(size: UIConstants.TypeSize.body))
 
-        case .checking:
+        case .lastKnown, .checking:
             EmptyView()
 
         case .downloading:
@@ -230,7 +233,7 @@ struct UpdateView: View {
     @ViewBuilder
     private var buttonRow: some View {
         switch state {
-        case .upToDate:
+        case .lastKnown, .upToDate:
             HStack {
                 Spacer()
                 Button(L10n["update.ok"]) { onCancel?() }

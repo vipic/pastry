@@ -182,10 +182,8 @@ struct SettingsSwitchBody: View {
 
 struct ShortcutCaptureView: NSViewRepresentable {
     @Binding var isRecording: Bool
-    @Binding var keyCode: Int
-    @Binding var modifiers: Int
     var onPreview: (Int?, Int) -> Void
-    var onChange: () -> Void
+    var onCommit: (Int, Int) -> Void
     var onStartRecording: () -> Void
     var onCancelRecording: () -> Void
 
@@ -231,10 +229,7 @@ struct ShortcutCaptureView: NSViewRepresentable {
         }
 
         func commit(keyCode: Int, modifiers: Int) {
-            parent.keyCode = keyCode
-            parent.modifiers = modifiers
-            parent.onPreview(keyCode, modifiers)
-            parent.onChange()
+            parent.onCommit(keyCode, modifiers)
             parent.isRecording = false
         }
     }

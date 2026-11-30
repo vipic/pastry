@@ -12,6 +12,7 @@ private enum Local {
 
 // MARK: - 帮助窗口
 struct HelpView: View {
+    @ObservedObject private var hotkeys = GlobalHotkeyManager.shared
     @State private var selectedTopic: HelpTopic? = .shortcuts
 
     enum HelpTopic: String, CaseIterable, Identifiable {
@@ -64,7 +65,9 @@ struct HelpView: View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: Local.About.columnSpacing) {
                 sectionHeader(L10n["help.shortcuts.global"])
-                shortcutRow("⌘ ⇧ V", L10n["help.shortcut.panel_toggle"])
+                let active = hotkeys.activeConfiguration
+                shortcutRow(active.map { shortcutDisplayString(keyCode: Int($0.keyCode), modifiers: Int($0.modifiers)) } ?? L10n["hotkey.not_set"], L10n["help.shortcut.panel_toggle"])
+                sectionHeader(L10n["help.shortcuts.panel"])
                 shortcutRow("⏎", L10n["help.shortcut.paste_selected"])
                 shortcutRow("␣", L10n["help.shortcut.preview_cursor"])
                 shortcutRow("⌘ C", L10n["help.shortcut.copy_selected"])
@@ -78,10 +81,9 @@ struct HelpView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(alignment: .leading, spacing: Local.About.columnSpacing) {
-                sectionHeader(L10n["help.shortcuts.panel"])
-                shortcutRow("↑ ↓", L10n["help.shortcut.arrow_nav"])
-                shortcutRow("⇧ ↑ ↓", L10n["help.shortcut.extend_selection"])
-                shortcutRow("⌘ ← →", L10n["help.shortcut.horizontal_scroll"])
+                sectionHeader(L10n["help.shortcuts.navigation"])
+                shortcutRow("← → ↑ ↓", L10n["help.shortcut.arrow_nav"])
+                shortcutRow("⇧ ←/→/↑/↓", L10n["help.shortcut.extend_selection"])
                 shortcutRow(L10n["help.shortcut.command_click"], L10n["help.shortcut.toggle_select"])
                 shortcutRow(L10n["help.shortcut.shift_click"], L10n["help.shortcut.range_select"])
                 shortcutRow("⌘ 1-9", L10n["help.shortcut.quick_paste"])

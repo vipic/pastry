@@ -20,7 +20,7 @@
 
 ## 热键、引导与登录启动
 
-`GlobalHotkeyManager` 使用 Carbon `RegisterEventHotKey`，默认 Command + Shift + V；未设置与 keyCode 0 必须区分，负值表示禁用。配置变化才重新注册；录制快捷键时注销旧键，结束时强制恢复。热键回调先让引导流程确认操作，再决定是否切换浮层。
+`GlobalHotkeyManager` 使用 Carbon `RegisterEventHotKey`，默认 Command + Shift + V；未设置与 keyCode 0 必须区分，负值表示禁用。录制时临时注销旧键，新键与事件处理器都注册成功后才写入偏好；取消或失败时尝试恢复原配置。设置页提示注册失败，帮助页按实际注册状态展示全局快捷键。热键回调先让引导流程确认操作，再决定是否切换浮层。
 
 引导分 welcome、shortcut、copy、permission 四步。`OnboardingPreferences` 保存完成版本；复制步骤不会自动改写系统剪贴板，用户可主动复制示例或自己的内容，也可选择“暂不复制”继续到权限步骤。复制检测以进入步骤时的记录 ID 集合作为基线，底部导航在整个流程中保持可见。`OnboardingOverlayHandoff` 等应用失去 active 后再打开浮层，避免把引导窗口当成后续粘贴目标。
 

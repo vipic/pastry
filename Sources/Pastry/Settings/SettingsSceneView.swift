@@ -73,12 +73,9 @@ struct SettingsSceneView: View {
     @State var selectedTab: SettingsTab?
     @State var selectedLanguage: Language
     @State var excludedBundleIDs: [String] = []
-    @State var versionUpdateState: UpdateState = .upToDate(
-        version: AppVersion.displayCurrent,
-        build: AppVersion.displayBuild,
-        lastCheckDate: nil,
-        lastReleaseNotes: nil
-    )
+    @State var versionUpdateState: UpdateState = .lastKnown(nil)
+    @ObservedObject var hotkeyManager = GlobalHotkeyManager.shared
+    @State var rejectedShortcut = false
     @State var versionReleaseNotes: String?
     @State var versionReleaseHistory: [UpdateChecker.ReleaseNote] = []
     @State var versionCurrentVersion: String?

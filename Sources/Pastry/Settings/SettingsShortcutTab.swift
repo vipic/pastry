@@ -47,9 +47,10 @@ extension SettingsSceneView {
     private var shortcutSettingsRows: some View {
         settingsRow(
             title: L10n["shortcut.overlay_shortcut"],
-            help: L10n["shortcut.applies_immediately"]
+            help: hotkeyManager.registrationFailed ? L10n["hotkey.unavailable"] : rejectedShortcut ? L10n["hotkey.rejected"] : L10n["shortcut.applies_immediately"]
         ) {
             Button {
+                rejectedShortcut = false
                 shortcutPreviewKeyCode = nil
                 shortcutPreviewModifiers = 0
                 isRecordingShortcut = true
@@ -64,14 +65,17 @@ extension SettingsSceneView {
 
         ShortcutCaptureView(
             isRecording: $isRecordingShortcut,
-            keyCode: $hotkeyKeyCode,
-            modifiers: $hotkeyModifiers,
             onPreview: { keyCode, modifiers in
                 shortcutPreviewKeyCode = keyCode
                 shortcutPreviewModifiers = modifiers
             },
-            onChange: {
-                GlobalHotkeyManager.shared.reregister()
+            onCommit: { code, modifiers in
+                if hotkeyManager.tryShortcut(keyCode: code, modifiers: modifiers) {
+                    hotkeyKeyCode = code
+                    hotkeyModifiers = modifiers
+                } else {
+                    rejectedShortcut = true
+                }
             },
             onStartRecording: {
                 GlobalHotkeyManager.shared.unregister()
@@ -167,13 +171,14 @@ extension SettingsSceneView {
             )
             return preview.isEmpty ? ["…"] : preview
         }
-        guard hotkeyKeyCode >= 0 else {
-            return ["--"]
+        guard let active = hotkeyManager.activeConfiguration else {
+            return [L10n["hotkey.not_set"]]
         }
-        return shortcutDisplaySegments(keyCode: hotkeyKeyCode, modifiers: hotkeyModifiers)
+        return shortcutDisplaySegments(keyCode: Int(active.keyCode), modifiers: Int(active.modifiers))
     }
 
     func clearShortcut() {
+        rejectedShortcut = false
         hotkeyKeyCode = -1
         hotkeyModifiers = 0
         isRecordingShortcut = false

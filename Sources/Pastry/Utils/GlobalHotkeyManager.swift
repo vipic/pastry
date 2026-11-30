@@ -5,7 +5,9 @@ import OSLog
 // MARK: - 全局快捷键管理器
 // 使用 Carbon RegisterEventHotKey 注册系统级热键
 // 即使 App 在后台也能响应
-final class GlobalHotkeyManager {
+final class GlobalHotkeyManager: ObservableObject {
+    @Published private(set) var activeConfiguration: Configuration?
+    @Published private(set) var registrationFailed = false
 
     nonisolated(unsafe) static let shared = GlobalHotkeyManager()
     private let log = PastryLogger(category: "hotkey")
@@ -104,14 +106,25 @@ final class GlobalHotkeyManager {
         register(configuration: currentConfiguration)
     }
 
-    private func register(configuration: Configuration) {
+    /// 调用方只有在候选组合实际注册成功后才写偏好；失败时尝试恢复原配置。
+    func tryShortcut(keyCode: Int, modifiers: Int) -> Bool {
+        let previous = currentConfiguration
+        unregister()
+        if register(configuration: Configuration(keyCode: Int32(keyCode), modifiers: UInt32(modifiers))) { return true }
+        register(configuration: previous)
+        return false
+    }
+
+    @discardableResult
+    private func register(configuration: Configuration) -> Bool {
         lastAppliedConfiguration = configuration
         let code = configuration.keyCode
 
         // 禁用状态 — 不注册任何热键
         guard code >= 0 else {
             log.info("全局快捷键未配置，跳过注册", event: "hotkey.registration.skipped")
-            return
+            registrationFailed = false
+            return true
         }
 
         let mods = configuration.modifiers
@@ -137,7 +150,8 @@ final class GlobalHotkeyManager {
                     "modifiers": String(mods)
                 ]
             )
-            return
+            registrationFailed = true
+            return false
         }
 
         // 2. 安装事件处理器
@@ -146,7 +160,7 @@ final class GlobalHotkeyManager {
                           eventKind: OSType(kEventHotKeyPressed))
         ]
 
-        InstallEventHandler(
+        let handlerStatus = InstallEventHandler(
             GetEventDispatcherTarget(),
             hotkeyHandler,
             1,
@@ -155,15 +169,25 @@ final class GlobalHotkeyManager {
             &eventHandler
         )
 
+        guard handlerStatus == noErr else {
+            unregister()
+            registrationFailed = true
+            log.error("快捷键事件处理器安装失败", event: "hotkey.handler.failed", metadata: ["status": String(handlerStatus)])
+            return false
+        }
+        activeConfiguration = configuration
+        registrationFailed = false
         let display = shortcutDisplayString(keyCode: Int(code), modifiers: Int(mods))
         log.info(
             "全局快捷键已注册",
             event: "hotkey.registration.succeeded",
             metadata: ["shortcut": display]
         )
+        return true
     }
 
     func unregister() {
+        if activeConfiguration != nil { activeConfiguration = nil }
         let wasRegistered = hotKeyRef != nil || eventHandler != nil
         if let ref = hotKeyRef {
             UnregisterEventHotKey(ref)

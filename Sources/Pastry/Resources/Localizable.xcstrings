@@ -4576,6 +4576,16 @@
         }
       }
     },
+    "help.shortcuts.navigation": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "面板内导航与选择" } }, "en": { "stringUnit": { "state": "translated", "value": "Panel navigation and selection" } } } },
+    "hotkey.rejected": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "此组合键不可用，未更改原设置。请换一个组合键，也可从菜单栏打开面板。" } }, "en": { "stringUnit": { "state": "translated", "value": "Shortcut unavailable. Your setting was not changed. Try another shortcut or open the panel from the menu bar." } } } },
+    "hotkey.unavailable": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "快捷键未生效。请重新录制，或从菜单栏打开面板。" } }, "en": { "stringUnit": { "state": "translated", "value": "No active shortcut. Record another or open the panel from the menu bar." } } } },
+    "update.last_known": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "上次检查时的最新版本：v%@" } }, "en": { "stringUnit": { "state": "translated", "value": "Latest at last check: v%@" } } } },
+    "update.unchecked": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "尚无更新检查记录" } }, "en": { "stringUnit": { "state": "translated", "value": "No update check on record" } } } },
+    "update.manual_download": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "手动下载" } }, "en": { "stringUnit": { "state": "translated", "value": "Download manually" } } } },
+    "update.retry_at": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "更新请求过多，请在 %@ 后重试。" } }, "en": { "stringUnit": { "state": "translated", "value": "Update request limit reached. Retry after %@." } } } },
+    "update.rate_limited": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "更新请求过多，请稍后重试。" } }, "en": { "stringUnit": { "state": "translated", "value": "Update request limit reached. Try again later." } } } },
+    "update.service_failed": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "更新服务暂不可用，请稍后重试。" } }, "en": { "stringUnit": { "state": "translated", "value": "Update service unavailable. Try again later." } } } },
+    "update.invalid_release": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "发布信息或安装包不完整，请查看发布页。" } }, "en": { "stringUnit": { "state": "translated", "value": "Incomplete release information or missing installer. Check the releases page." } } } },
     "help.shortcuts.global": {
       "extractionState": "manual",
       "localizations": {
@@ -4684,13 +4694,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收藏 / 取消收藏"
+            "value": "收藏 / 取消收藏所选条目"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toggle favorite"
+            "value": "Favorite / unfavorite selected items"
           }
         }
       }

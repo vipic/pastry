@@ -11,7 +11,7 @@
 ## 更新数据流
 
 1. `checkOutcome` 区分 skipped、failed、upToDate 和 updateAvailable。非强制检查受 24 小时间隔限制；开发构建默认跳过，明确允许时可检查。
-2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。
+2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。仅成功检查推进缓存。设置页跳过联网时显示上次已知版本（无记录则明确说明）；检查失败时区分网络、服务、限流和发布信息异常，保留上次已知新版和手动下载入口。
 3. `StreamingDownloadDelegate` 经 ephemeral URLSession 将 HTTPS 数据流写入临时文件，按预计大小计算进度并执行字节上限。此下载器不是预览模块的 `BoundedRemoteResourceLoader`。
 4. `applyUpdate` 把 DMG 移到稳定临时路径，在当前进程退出前挂载并预检候选 App 签名，拒绝签名验证失败或 ad-hoc 包。
 5. `UpdateInstallScriptBuilder` 对外部路径做 shell quoting、限制版本字符串；helper 在退出后再次挂载，检查正式 bundle ID、预期版本、签名和身份连续性。读不到旧 App 的 designated requirement 时直接拒绝更新（fail-closed），不退化为「只校验签名有效性」。

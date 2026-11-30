@@ -142,6 +142,26 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(checker.isDevBuild, isDev)
     }
 
+    func testRateLimitDoesNotMaskPermissionOrServerErrors() throws {
+        func response(_ status: Int, _ headers: [String: String] = [:]) throws -> HTTPURLResponse {
+            try XCTUnwrap(HTTPURLResponse(url: URL(fileURLWithPath: "/"), statusCode: status, httpVersion: nil, headerFields: headers))
+        }
+        XCTAssertEqual(UpdateChecker.CheckFailure.http(try response(403)), .service)
+        XCTAssertEqual(UpdateChecker.CheckFailure.http(try response(504)), .service)
+        XCTAssertEqual(UpdateChecker.CheckFailure.http(try response(429)), .rateLimited(nil))
+        XCTAssertEqual(UpdateChecker.CheckFailure.http(try response(403, ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1800000000"])), .rateLimited(Date(timeIntervalSince1970: 1800000000)))
+    }
+
+    func testCachedReleaseNotesAloneDoNotImplyLatestVersion() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("notes", forKey: UserDefaultsKeys.lastReleaseNotes)
+        XCTAssertNil(UpdateChecker.lastKnownVersion(in: defaults))
+        defaults.set("v1.24.0", forKey: UserDefaultsKeys.lastCheckedVersion)
+        XCTAssertEqual(UpdateChecker.lastKnownVersion(in: defaults), "1.24.0")
+    }
+
     func testDisplayVersionStripsLeadingV() {
         XCTAssertEqual(UpdateChecker.displayVersion("v1.2.3"), "1.2.3")
         XCTAssertEqual(UpdateChecker.displayVersion("vv1.2.3"), "1.2.3")

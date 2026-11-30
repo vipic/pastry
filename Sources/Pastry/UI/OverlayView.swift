@@ -1540,7 +1540,7 @@ struct OverlayView: View {
             .background(toolbarButtonBackground(isActive: isSelected, isHovered: isHover))
         }
         .buttonStyle(.plain)
-        .help(label)
+        .help(tab == .pinned ? "\(label) · \(L10n["help.shortcut.toggle_favorites_tab"]) (⌘⇧P)" : label)
         .accessibilityLabel(label)
         .scaleEffect(toolbarHoverScale(isHovered: hoverTab == tab))
         .animation(.easeOut(duration: UIConstants.Motion.instant), value: hoverTab)

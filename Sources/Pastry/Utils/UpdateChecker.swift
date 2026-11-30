@@ -58,7 +58,28 @@ final class UpdateChecker {
         case skipped
         case upToDate
         case updateAvailable(UpdateResult)
-        case failed
+        case failed(CheckFailure)
+    }
+
+    enum CheckFailure: Error, Equatable {
+        case network, service, invalidRelease, rateLimited(Date?)
+
+        static func http(_ response: HTTPURLResponse) -> Self {
+            let remaining = response.value(forHTTPHeaderField: "X-RateLimit-Remaining")
+            let retry = response.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+            guard response.statusCode == 429 || (response.statusCode == 403 && (remaining == "0" || retry != nil)) else { return .service }
+            let reset = response.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(Double.init)
+            return .rateLimited(retry.map { Date().addingTimeInterval($0) } ?? reset.map(Date.init(timeIntervalSince1970:)))
+        }
+
+        var hint: String {
+            switch self {
+            case .network: L10n["update.check_failed_hint"]
+            case .service: L10n["update.service_failed"]
+            case .invalidRelease: L10n["update.invalid_release"]
+            case .rateLimited(let date): date.map { L10n["update.retry_at", $0.formatted(date: .abbreviated, time: .shortened)] } ?? L10n["update.rate_limited"]
+            }
+        }
     }
 
     private init() {
@@ -115,17 +136,22 @@ final class UpdateChecker {
             }
         }
 
-        guard let releases = await fetchRecentReleases(limit: 3),
-              let release = releases.first else {
+        let releases: [ReleaseInfo]
+        do {
+            releases = try await fetchRecentReleases(limit: 3)
+        } catch {
             outcome = "fetch_failed"
-            return .failed
+            return .failed(error as? CheckFailure ?? (error is URLError ? .network : .invalidRelease))
         }
-
-        UserDefaults.standard.set(now, forKey: lastCheckKey)
-        cacheResult(releases)
+        guard let release = releases.first else {
+            outcome = "empty_release_list"
+            return .failed(.invalidRelease)
+        }
 
         let currentVersion = currentVersionString()
         guard Self.isNewer(tag: release.tag_name, than: currentVersion) else {
+            UserDefaults.standard.set(now, forKey: lastCheckKey)
+            cacheResult(releases)
             outcome = "up_to_date"
             log.info(
                 "已是最新版本",
@@ -139,9 +165,11 @@ final class UpdateChecker {
         guard let dmg = release.assets.first(where: { $0.name.hasSuffix(".dmg") }) else {
             outcome = "missing_dmg"
             log.error("Release 中没有找到 DMG 文件", event: "update.check.missing_dmg")
-            return .failed
+            return .failed(.invalidRelease)
         }
 
+        UserDefaults.standard.set(now, forKey: lastCheckKey)
+        cacheResult(releases)
         outcome = "update_available"
         return .updateAvailable(UpdateResult(
             currentVersion: currentVersion,
@@ -173,6 +201,12 @@ final class UpdateChecker {
         if let data = try? JSONEncoder().encode(notes) {
             UserDefaults.standard.set(data, forKey: releaseHistoryKey)
         }
+    }
+
+    /// 没有版本记录时不从说明正文或当前构建号推测远端版本。
+    static func lastKnownVersion(in defaults: UserDefaults = .standard) -> String? {
+        guard let version = defaults.string(forKey: UserDefaultsKeys.lastCheckedVersion), !version.isEmpty else { return nil }
+        return displayVersion(version)
     }
 
     /// 读取缓存的 release notes
@@ -388,14 +422,14 @@ final class UpdateChecker {
 
     // MARK: - 网络请求
 
-    private func fetchRecentReleases(limit: Int) async -> [ReleaseInfo]? {
+    private func fetchRecentReleases(limit: Int) async throws -> [ReleaseInfo] {
         guard var components = URLComponents(string: "https://api.github.com/repos/vipic/pastry/releases") else {
-            return nil
+            throw CheckFailure.service
         }
         components.queryItems = [
             URLQueryItem(name: "per_page", value: "\(limit)")
         ]
-        guard let url = components.url else { return nil }
+        guard let url = components.url else { throw CheckFailure.service }
 
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -412,7 +446,7 @@ final class UpdateChecker {
                         "status_code": String((response as? HTTPURLResponse)?.statusCode ?? -1)
                     ]
                 )
-                return nil
+                throw (response as? HTTPURLResponse).map(CheckFailure.http) ?? .service
             }
             let decoder = JSONDecoder()
             return try decoder.decode([ReleaseInfo].self, from: data)
@@ -420,9 +454,9 @@ final class UpdateChecker {
             log.error(
                 "获取 Releases 失败",
                 event: "update.releases.failed",
-                metadata: ["error": error.localizedDescription]
+                metadata: ["code": String((error as NSError).code)]
             )
-            return nil
+            throw error
         }
     }
 

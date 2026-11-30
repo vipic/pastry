@@ -48,16 +48,29 @@ extension SettingsSceneView {
                 Text(versionStatusSubtitle)
                     .font(.system(size: UIConstants.TypeSize.label))
                     .foregroundStyle(SettingsPalette.muted)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
 
-            versionPrimaryAction
+            VStack(alignment: .trailing) {
+                versionPrimaryAction
+                if showsManualDownload {
+                    Link(L10n["update.manual_download"], destination: URL(string: "https://github.com/vipic/pastry/releases/latest")!)
+                }
+            }
         }
         .padding(UIConstants.Settings.rowHorizontalPadding)
         .frame(maxWidth: .infinity, minHeight: Local.Settings.versionHeroMinHeight, alignment: .leading)
         .settingsCardChrome(cornerRadius: UIConstants.Radius.panel, fill: versionStatusTint)
+    }
+
+    var showsManualDownload: Bool {
+        if case .error = versionUpdateState { return true }
+        if case .lastKnown(let version) = versionUpdateState, let version {
+            return UpdateChecker.isNewer(tag: version, than: AppVersion.displayCurrent)
+        }
+        return false
     }
 
     var versionBadge: some View {
@@ -162,6 +175,8 @@ extension SettingsSceneView {
             return L10n["update.installing_msg"]
         case .error:
             return L10n["update.check_failed"]
+        case .lastKnown(let version):
+            return version.map { L10n["update.last_known", $0] } ?? L10n["update.unchecked"]
         case .upToDate:
             return L10n["settings.version.up_to_date"]
         }
@@ -205,6 +220,9 @@ extension SettingsSceneView {
             }
             return String(format: L10n["settings.version.current_build"], "v\(AppVersion.displayCurrent)", AppVersion.displayBuild)
         case .error(let message):
+            if let latest = UpdateChecker.lastKnownVersion(), UpdateChecker.isNewer(tag: latest, than: AppVersion.displayCurrent) {
+                return message + "\n" + L10n["update.last_known", latest]
+            }
             return message
         default:
             return String(format: L10n["settings.version.current_build"], "v\(AppVersion.displayCurrent)", AppVersion.displayBuild)
@@ -248,6 +266,8 @@ extension SettingsSceneView {
         switch versionUpdateState {
         case .updateAvailable, .downloading, .installing:
             return "arrow.down"
+        case .lastKnown: return "clock"
+        case .checking: return "arrow.clockwise"
         case .error:
             return "exclamationmark"
         default:
@@ -297,18 +317,12 @@ extension SettingsSceneView {
         guard versionReleaseNotes == nil else { return }
         versionReleaseHistory = UpdateChecker.shared.cachedReleaseHistory()
         versionReleaseNotes = versionReleaseHistory.first?.body ?? UpdateChecker.shared.cachedReleaseNotes()
-        let lastCheck = UpdateChecker.shared.lastCheckDate
-        versionUpdateState = .upToDate(
-            version: AppVersion.displayCurrent,
-            build: AppVersion.displayBuild,
-            lastCheckDate: lastCheck,
-            lastReleaseNotes: versionReleaseNotes
-        )
+        versionUpdateState = .lastKnown(UpdateChecker.lastKnownVersion())
     }
 
     func autoCheckVersionIfNeeded() {
-        loadVersionCache()
         guard !didAutoCheckVersionInCurrentWindow else { return }
+        loadVersionCache()
         didAutoCheckVersionInCurrentWindow = true
         Task { await checkVersionFromSettings(force: false, allowDevBuild: false, minimumCheckingDuration: 0) }
     }
@@ -339,7 +353,9 @@ extension SettingsSceneView {
             withAnimation(.easeOut(duration: UIConstants.Motion.fast)) {
                 versionUpdateState = .updateAvailable(result: result)
             }
-        case .upToDate, .skipped:
+        case .skipped:
+            loadVersionCache()
+        case .upToDate:
             await waitForMinimumCheckingDuration(startedAt: startedAt, minimumDuration: minimumCheckingDuration)
             let cachedHistory = UpdateChecker.shared.cachedReleaseHistory()
             let cachedNotes = cachedHistory.first?.body ?? UpdateChecker.shared.cachedReleaseNotes()
@@ -354,12 +370,12 @@ extension SettingsSceneView {
                 lastCheckDate: lastCheck,
                 lastReleaseNotes: cachedNotes
             )
-        case .failed:
+        case .failed(let failure):
             await waitForMinimumCheckingDuration(startedAt: startedAt, minimumDuration: minimumCheckingDuration)
             versionCurrentVersion = nil
             versionLatestVersion = nil
             withAnimation(.easeOut(duration: UIConstants.Motion.fast)) {
-                versionUpdateState = .error(L10n["update.check_failed_hint"])
+                versionUpdateState = .error(failure.hint)
             }
         }
         isVersionCheckInFlight = false
