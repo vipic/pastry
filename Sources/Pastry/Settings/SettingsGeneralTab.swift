@@ -5,10 +5,7 @@ import OSLog
 // MARK: - File-local layout (not shared design tokens)
 private enum Local {
     enum Settings {
-        static let choiceSpacing: CGFloat = 6
         static let controlColumnWidth: CGFloat = 112
-        static let interactionRowSpacing: CGFloat = 10
-        static let interactionRowVerticalPadding: CGFloat = 12
     }
 }
 
@@ -155,22 +152,33 @@ extension SettingsSceneView {
                 }
 
                 settingsSection(title: L10n["settings.general.section_interaction"]) {
-                    interactionSettingsRow(
+                    settingsRow(
                         title: L10n["settings.tray_placement"],
                         help: L10n["settings.tray_placement.help"]
                     ) {
-                        TrayPlacementPicker(selection: trayPlacementBinding)
+                        Picker("", selection: trayPlacementBinding) {
+                            Text(L10n["settings.tray_placement.bottom"]).tag(TrayPlacement.bottom)
+                            Text(L10n["settings.tray_placement.left"]).tag(TrayPlacement.left)
+                            Text(L10n["settings.tray_placement.right"]).tag(TrayPlacement.right)
+                        }
+                            .settingsMenuPickerChrome()
+                            .fixedSize()
                             .accessibilityLabel(L10n["settings.tray_placement"])
                             .accessibilityIdentifier(AccessibilityIdentifiers.Settings.trayPlacementPicker)
                     }
 
                     settingsDivider
 
-                    interactionSettingsRow(
+                    settingsRow(
                         title: L10n["settings.card_click_mode"],
                         help: L10n["settings.card_click_mode.help"]
                     ) {
-                        CardClickModePicker(selection: cardClickModeBinding)
+                        Picker("", selection: cardClickModeBinding) {
+                            Text(L10n["settings.card_click_mode.speed"]).tag(CardClickMode.speed)
+                            Text(L10n["settings.card_click_mode.select_first"]).tag(CardClickMode.enhanced)
+                        }
+                            .settingsMenuPickerChrome()
+                            .fixedSize()
                             .accessibilityLabel(L10n["settings.card_click_mode"])
                             .accessibilityIdentifier(AccessibilityIdentifiers.Settings.cardClickModeToggle)
                     }
@@ -248,103 +256,4 @@ extension SettingsSceneView {
         )
     }
 
-    private func interactionSettingsRow<Control: View>(
-        title: String,
-        help: String,
-        @ViewBuilder control: () -> Control
-    ) -> some View {
-        VStack(alignment: .leading, spacing: Local.Settings.interactionRowSpacing) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
-                    .foregroundStyle(SettingsPalette.ink)
-                Text(help)
-                    .font(.system(size: UIConstants.TypeSize.label))
-                    .foregroundStyle(SettingsPalette.muted)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            control()
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, UIConstants.Settings.rowHorizontalPadding)
-        .padding(.vertical, Local.Settings.interactionRowVerticalPadding)
-    }
-}
-
-private struct TrayPlacementPicker: View {
-    @Binding var selection: TrayPlacement
-
-    var body: some View {
-        HStack(spacing: Local.Settings.choiceSpacing) {
-            ForEach(TrayPlacement.allCases) { placement in
-                SettingsChoiceButton(
-                    title: label(for: placement),
-                    isSelected: selection == placement
-                ) {
-                    selection = placement
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func label(for placement: TrayPlacement) -> String {
-        switch placement {
-        case .bottom: L10n["settings.tray_placement.bottom"]
-        case .left: L10n["settings.tray_placement.left"]
-        case .right: L10n["settings.tray_placement.right"]
-        }
-    }
-}
-
-private struct CardClickModePicker: View {
-    @Binding var selection: CardClickMode
-
-    var body: some View {
-        HStack(spacing: Local.Settings.choiceSpacing) {
-            modeButton(.speed, title: L10n["settings.card_click_mode.speed"])
-            modeButton(.enhanced, title: L10n["settings.card_click_mode.select_first"])
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func modeButton(_ mode: CardClickMode, title: String) -> some View {
-        SettingsChoiceButton(title: title, isSelected: selection == mode) {
-            selection = mode
-        }
-    }
-}
-
-private struct SettingsChoiceButton: View {
-    let title: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: UIConstants.TypeSize.label, weight: .semibold))
-                .foregroundStyle(isSelected ? .white : PastryPalette.ink)
-                .frame(maxWidth: .infinity)
-                .frame(height: UIConstants.Control.iconButtonSize)
-                .background(
-                    RoundedRectangle(cornerRadius: UIConstants.Radius.button, style: .continuous)
-                        .fill(isSelected ? PastryPalette.primaryActionFill : Color.white.opacity(UIConstants.Settings.secondaryFillOpacity))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: UIConstants.Radius.button, style: .continuous)
-                                .stroke(
-                                    isSelected
-                                        ? PastryPalette.primaryActionFill
-                                        : PastryPalette.ink.opacity(UIConstants.Settings.borderOpacity),
-                                    lineWidth: UIConstants.Stroke.hairline
-                                )
-                        )
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
 }

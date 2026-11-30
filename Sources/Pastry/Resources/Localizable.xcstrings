@@ -1211,23 +1211,6 @@
         }
       }
     },
-    "settings.sidebar.footer": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪贴板历史保存在本机。链接预览默认关闭。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clipboard history stays on this Mac. Link previews are off by default."
-          }
-        }
-      }
-    },
     "settings.general.metric_current_items": {
       "extractionState": "manual",
       "localizations": {
@@ -5453,6 +5436,8 @@
         }
       }
     },
+    "update.cached_no_update": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "上次检查未发现新版本" } }, "en": { "stringUnit": { "state": "translated", "value": "No update available at the last check" } } } },
+    "update.cached_available": { "localizations": { "zh-Hans": { "stringUnit": { "state": "translated", "value": "上次检查发现新版本 v%@" } }, "en": { "stringUnit": { "state": "translated", "value": "Update found at last check: v%@" } } } },
     "update.checking": {
       "extractionState": "manual",
       "localizations": {

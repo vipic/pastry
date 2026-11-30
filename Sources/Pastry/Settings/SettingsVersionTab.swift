@@ -176,7 +176,9 @@ extension SettingsSceneView {
         case .error:
             return L10n["update.check_failed"]
         case .lastKnown(let version):
-            return version.map { L10n["update.last_known", $0] } ?? L10n["update.unchecked"]
+            guard let version else { return L10n["update.unchecked"] }
+            return UpdateChecker.isNewer(tag: version, than: AppVersion.displayCurrent)
+                ? L10n["update.cached_available", version] : L10n["update.cached_no_update"]
         case .upToDate:
             return L10n["settings.version.up_to_date"]
         }
@@ -313,16 +315,13 @@ extension SettingsSceneView {
         .frame(height: UIConstants.Control.progressTrackHeight)
     }
 
-    func loadVersionCache() {
-        guard versionReleaseNotes == nil else { return }
+    func loadCachedReleaseNotes() {
         versionReleaseHistory = UpdateChecker.shared.cachedReleaseHistory()
         versionReleaseNotes = versionReleaseHistory.first?.body ?? UpdateChecker.shared.cachedReleaseNotes()
-        versionUpdateState = .lastKnown(UpdateChecker.lastKnownVersion())
     }
 
     func autoCheckVersionIfNeeded() {
         guard !didAutoCheckVersionInCurrentWindow else { return }
-        loadVersionCache()
         didAutoCheckVersionInCurrentWindow = true
         Task { await checkVersionFromSettings(force: false, allowDevBuild: false, minimumCheckingDuration: 0) }
     }
@@ -335,6 +334,7 @@ extension SettingsSceneView {
     ) async {
         guard !isVersionCheckInFlight else { return }
         isVersionCheckInFlight = true
+        defer { isVersionCheckInFlight = false }
         let startedAt = Date()
         withAnimation(.easeOut(duration: UIConstants.Motion.fast)) {
             versionUpdateState = .checking
@@ -354,13 +354,11 @@ extension SettingsSceneView {
                 versionUpdateState = .updateAvailable(result: result)
             }
         case .skipped:
-            loadVersionCache()
+            loadCachedReleaseNotes()
+            versionUpdateState = .lastKnown(UpdateChecker.lastKnownVersion())
         case .upToDate:
             await waitForMinimumCheckingDuration(startedAt: startedAt, minimumDuration: minimumCheckingDuration)
-            let cachedHistory = UpdateChecker.shared.cachedReleaseHistory()
-            let cachedNotes = cachedHistory.first?.body ?? UpdateChecker.shared.cachedReleaseNotes()
-            versionReleaseHistory = cachedHistory
-            versionReleaseNotes = cachedNotes
+            loadCachedReleaseNotes()
             versionCurrentVersion = nil
             versionLatestVersion = nil
             let lastCheck = UpdateChecker.shared.lastCheckDate
@@ -368,9 +366,10 @@ extension SettingsSceneView {
                 version: AppVersion.displayCurrent,
                 build: AppVersion.displayBuild,
                 lastCheckDate: lastCheck,
-                lastReleaseNotes: cachedNotes
+                lastReleaseNotes: versionReleaseNotes
             )
         case .failed(let failure):
+            loadCachedReleaseNotes()
             await waitForMinimumCheckingDuration(startedAt: startedAt, minimumDuration: minimumCheckingDuration)
             versionCurrentVersion = nil
             versionLatestVersion = nil
@@ -378,7 +377,6 @@ extension SettingsSceneView {
                 versionUpdateState = .error(failure.hint)
             }
         }
-        isVersionCheckInFlight = false
     }
 
     func waitForMinimumCheckingDuration(startedAt: Date, minimumDuration: TimeInterval) async {

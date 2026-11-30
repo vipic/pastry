@@ -230,8 +230,6 @@ struct SettingsSceneView: View {
             }
 
             Spacer()
-
-            sidebarFooterNote
         }
         .padding(.horizontal, Local.Settings.sidebarHorizontalPadding)
         .padding(.top, Local.Settings.sidebarTopPadding)
@@ -239,24 +237,6 @@ struct SettingsSceneView: View {
         .frame(width: Local.Settings.sidebarWidth)
         .background(SettingsPalette.sidebar.opacity(Local.Settings.sidebarOpacity))
         .ignoresSafeArea(.container, edges: .top)
-    }
-
-    var sidebarFooterNote: some View {
-        Text(L10n["settings.sidebar.footer"])
-            .font(.system(size: UIConstants.TypeSize.caption, weight: .medium))
-            .foregroundStyle(.white.opacity(UIConstants.OnDark.textTertiary))
-            .lineSpacing(2)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: UIConstants.Radius.card, style: .continuous)
-                    .fill(Color.black.opacity(UIConstants.OnDark.fillHover))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: UIConstants.Radius.card, style: .continuous)
-                            .strokeBorder(Color.white.opacity(UIConstants.OnDark.fillSubtle), lineWidth: UIConstants.Stroke.hairline)
-                    )
-            )
     }
 
     func sidebarTabButton(_ tab: SettingsTab) -> some View {

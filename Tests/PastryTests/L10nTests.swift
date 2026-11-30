@@ -79,7 +79,6 @@ final class L10nTests: XCTestCase {
             "settings.history.age_metric_one_year",
             "settings.general.subtitle",
             "settings.sidebar.subtitle",
-            "settings.sidebar.footer",
             "settings.tab.version",
             "settings.tab.apple_intelligence",
             "settings.apple_intelligence.subtitle",
