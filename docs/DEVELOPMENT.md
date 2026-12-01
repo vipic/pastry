@@ -27,7 +27,7 @@ cd pastry
 mise run deploy
 ```
 
-`deploy.sh` 会编译 debug 版本、组装并签名 `~/Applications/Pastry Dev.app`，然后启动应用。
+`deploy.sh` 会编译 debug 版本、组装并签名 `~/Applications/Pastry Dev.app`，然后在后台启动，不主动展示引导和更新错误窗口。需要验收这些窗口时请手动启动或从菜单打开对应入口。
 每次执行都会把完整输出、每个阶段和子命令耗时、退出码写入 `.local/logs/deploy/`。查看最近一次摘要：
 
 ```bash
@@ -102,7 +102,7 @@ scripts/
 ├── release_smoke.sh       # 挂载正式 DMG 并首次启动验收
 ├── generate_release_notes.sh # 从 git log 生成 Release 说明
 ├── pbwrite.swift          # 测试用剪贴板写入工具源码
-├── layout_dmg.applescript # DMG 窗口布局
+├── layout_dmg.m           # 后台生成 DMG 布局
 ├── lib/command_log.sh     # deploy/release 命令与阶段耗时日志
 └── tasks/                 # mise 复杂任务的普通 shell 实现
 ```

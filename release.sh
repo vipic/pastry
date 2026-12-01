@@ -273,16 +273,17 @@ command_log_run_tail hdiutil_create 1 hdiutil create -volname "$APP_NAME" \
     -size ${DMG_SIZE_MB}m \
     "$STAGING/tmp.dmg"
 
-# DMG 美化（挂载最终可写镜像，由 Finder 现场生成与当前卷匹配的布局）
+# DMG 美化（在最终可写卷生成与该卷匹配的布局，不创建 Finder 窗口）
 echo "🎨 美化 DMG..."
 
 DMG_VOLUME="$STAGING/dmg-mount"
 mkdir -p "$DMG_VOLUME"
 command_log_run_tail hdiutil_attach_writable 3 hdiutil attach "$STAGING/tmp.dmg" \
-    -readwrite -noverify -noautoopen -mountpoint "$DMG_VOLUME"
-command_log_run layout_dmg osascript "$PROJECT_DIR/scripts/layout_dmg.applescript" \
-    "$DMG_VOLUME" "$APP_NAME"
-[ -f "$DMG_VOLUME/.DS_Store" ] || { echo "❌ Finder 未生成 DMG 布局记录"; exit 1; }
+    -readwrite -noverify -noautoopen -nobrowse -mountpoint "$DMG_VOLUME"
+command_log_run build_layout_tool xcrun clang -fobjc-arc -framework Foundation -framework CoreServices \
+    "$PROJECT_DIR/scripts/layout_dmg.m" -o "$STAGING/layout_dmg"
+command_log_run layout_dmg "$STAGING/layout_dmg" "$DMG_VOLUME" "$APP_NAME"
+[ -s "$DMG_VOLUME/.DS_Store" ] || { echo "❌ 未生成 DMG 布局记录"; exit 1; }
 [ -f "$DMG_VOLUME/.background/background.png" ] || { echo "❌ DMG 背景文件缺失"; exit 1; }
 sync
 

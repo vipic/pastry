@@ -150,7 +150,7 @@ enum DeveloperDiagnostics {
     }
 
     static var shouldPresentLaunchWindows: Bool {
-        currentContext != .releaseSmoke
+        currentContext != .releaseSmoke && ProcessInfo.processInfo.environment["PASTRY_BACKGROUND_LAUNCH"] != "1"
     }
 
     /// 功能使用计数 +1（开关关闭时 no-op）。

@@ -199,7 +199,7 @@ Pastry/
 │   ├── next_version.sh                # Conventional Commits → SemVer
 │   ├── verify_release.sh              # 正式 App 结构、版本和签名检查
 │   ├── release_smoke.sh               # 挂载、复制并首次启动正式 DMG
-│   ├── layout_dmg.applescript          # 在最终可写卷上生成 Finder 布局
+│   ├── layout_dmg.m                    # 在最终可写卷生成布局，不打开 Finder
 │   ├── lib/
 │   │   └── command_log.sh             # deploy/release 命令耗时日志
 │   └── tasks/

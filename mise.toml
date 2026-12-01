@@ -22,6 +22,10 @@ run = "scripts/check_coverage.sh"
 description = "Check shell scripts for syntax errors"
 run = "scripts/check_shell.sh"
 
+[tasks."lint:layout"]
+description = "检查 DMG 后台布局工具能否编译，不挂载镜像"
+run = "xcrun clang -fobjc-arc -fsyntax-only scripts/layout_dmg.m"
+
 [tasks."lint:design"]
 description = "Check design token usage"
 run = "scripts/check_design_tokens.sh"
@@ -32,7 +36,7 @@ run = "Tests/Scripts/release_gate_test.sh"
 
 [tasks.check]
 description = "Run the standard local validation suite"
-run = "mise run docs:check && mise run lint:scripts && mise run lint:design && mise run test:release-gate && mise run test:coverage-gate && mise run test:coverage && mise run coverage && mise run build:release"
+run = "mise run docs:check && mise run lint:scripts && mise run lint:layout && mise run lint:design && mise run test:release-gate && mise run test:coverage-gate && mise run test:coverage && mise run coverage && mise run build:release"
 
 [tasks."test:coverage-gate"]
 description = "离线验证覆盖率门禁的失败与边界行为"
@@ -43,7 +47,7 @@ description = "离线检查文档链接、仓库边界与架构/ADR 索引"
 run = "swift scripts/check_docs.swift"
 
 [tasks.deploy]
-description = "Build, sign, and launch Pastry Dev.app"
+description = "构建、签名并后台启动 Pastry Dev.app"
 run = "./deploy.sh"
 
 [tasks.smoke]

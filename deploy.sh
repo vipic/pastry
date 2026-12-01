@@ -129,7 +129,7 @@ echo "✅ 代码签名完成"
 # 7. 启动
 command_log_stage "7-启动开发版"
 echo "🚀 启动 $APP_NAME..."
-command_log_run_tail open_dev_app 3 open "$APP_DIR"
+command_log_run_tail open_dev_app 3 open -g --env PASTRY_BACKGROUND_LAUNCH=1 "$APP_DIR"
 command_log_artifact dev_binary "$APP_DIR/Contents/MacOS/Pastry"
 
 echo "✅ Deploy 完成"

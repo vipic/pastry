@@ -10,7 +10,7 @@ Pastry 的测试命令分成三类：日常开发、UI/人工验证、发布验�
 mise run check
 ```
 
-`check` 顺序执行文档校验、shell 语法、设计 token、发布与覆盖率门禁行为测试、带覆盖率测试、覆盖率门禁和 release 编译。各项也可单独运行：
+`check` 顺序执行文档校验、shell 语法、DMG 布局工具编译检查、设计 token、发布与覆盖率门禁行为测试、带覆盖率测试、覆盖率门禁和 release 编译。各项也可单独运行：
 
 - `mise run test:coverage`：运行全部单元测试并生成 coverage 数据。
 - `mise run coverage`：验证关键业务与安全逻辑的逐文件行覆盖率门禁。必须紧跟 coverage 测试运行，之后如果又跑了普通 build/test，coverage 数据可能会过期。
