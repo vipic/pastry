@@ -76,6 +76,7 @@ enum UIConstants {
     }
 
     enum Settings {
+        static let compactControlHeight: CGFloat = 24
         static let borderOpacity: Double = 0.16
         static let cardPadding: CGFloat = 16
         static let hairlineOpacity: Double = 0.10

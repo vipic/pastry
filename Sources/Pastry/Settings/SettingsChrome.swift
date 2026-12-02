@@ -6,7 +6,11 @@ import AppKit
 /// App-wide color tokens. Prefer these over inline `Color(red:)` literals.
 enum PastryPalette {
     // Settings surface
+    static let settingsGroup = Color(white: 0.965)
     static let ink = Color(red: 0.122, green: 0.145, blue: 0.161)
+    // 浅色面板文字：标题使用 ink，正文与辅助信息按角色取色。
+    static let bodyText = Color(white: 0.25)
+    static let supportingText = Color(white: 0.42)
     static let muted = Color(red: 0.31, green: 0.35, blue: 0.38)
     static let cream = Color(red: 0.949, green: 0.933, blue: 0.886)
     /// 深色 chrome：设置侧栏 / Overlay·Filter 着色底（原 overlaySurface 并入）

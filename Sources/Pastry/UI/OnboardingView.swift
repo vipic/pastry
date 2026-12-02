@@ -402,7 +402,7 @@ struct OnboardingView: View {
 
                 Text(L10n["onboarding.permission.optional_hint"])
                     .font(.system(size: UIConstants.TypeSize.callout))
-                    .foregroundStyle(PastryPalette.muted)
+                    .foregroundStyle(PastryPalette.supportingText)
             }
         }
     }
@@ -441,7 +441,7 @@ struct OnboardingView: View {
 
             Text(subtitle)
                 .font(.system(size: UIConstants.TypeSize.body))
-                .foregroundStyle(PastryPalette.muted)
+                .foregroundStyle(PastryPalette.bodyText)
                 .multilineTextAlignment(.center)
                 .lineSpacing(Local.Onboarding.microSpacing)
                 .frame(maxWidth: Local.Onboarding.headingMaxWidth)
@@ -476,7 +476,7 @@ struct OnboardingView: View {
                 .frame(height: Local.Onboarding.heroSymbolSize, alignment: .topLeading)
             Text(subtitle)
                 .font(.system(size: UIConstants.TypeSize.label))
-                .foregroundStyle(PastryPalette.muted)
+                .foregroundStyle(PastryPalette.supportingText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Local.Onboarding.insetSpacing)

@@ -5,7 +5,18 @@ import OSLog
 // MARK: - File-local layout (not shared design tokens)
 private enum Local {
     enum Settings {
-        static let controlColumnWidth: CGFloat = 112
+        static let segmentInset: CGFloat = 2
+    }
+}
+
+private struct SegmentTextStyle: ButtonStyle {
+    let selected: Bool
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(selected || hovered ? PastryPalette.ink : PastryPalette.muted)
+            .onHover { hovered = $0 }
     }
 }
 
@@ -17,37 +28,10 @@ extension SettingsSceneView {
     var generalTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                settingsPaneHeader(
-                    title: L10n["settings.tab.general"],
-                    subtitle: L10n["settings.general.subtitle"]
-                )
-
-                HStack(spacing: 10) {
-                    metricCard(
-                        value: store.stats.totalItems.formatted(.number.grouping(.automatic)),
-                        label: L10n["settings.general.metric_current_items"]
-                    )
-                    metricCard(
-                        value: store.items.filter(\.isPinned).count.formatted(.number.grouping(.automatic)),
-                        label: L10n["settings.general.metric_favorites"]
-                    )
-                    metricCard(
-                        value: Set(store.items.compactMap(\.appName)).count.formatted(.number.grouping(.automatic)),
-                        label: L10n["settings.general.metric_sources"]
-                    )
-                }
-
-                HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: UIConstants.Settings.cardPadding) {
                     settingsSection(title: L10n["settings.general.section_application"]) {
-                        settingsRow(
-                            title: L10n["lang.label"],
-                            help: L10n["settings.general.language_help"]
-                        ) {
-                            Picker("", selection: languageBinding) {
-                                ForEach(Language.allCases) { Text($0.label).tag($0) }
-                            }
-                            .settingsMenuPickerChrome()
-                            .frame(width: Local.Settings.controlColumnWidth)
+                        settingsRow(title: L10n["lang.label"]) {
+                            SettingsDropdown(selection: languageBinding, options: Language.allCases, title: \.label)
                             .accessibilityLabel(L10n["lang.label"])
                             .accessibilityIdentifier(AccessibilityIdentifiers.Settings.languagePicker)
                         }
@@ -56,7 +40,7 @@ extension SettingsSceneView {
 
                         settingsRow(
                             title: L10n["settings.launch_at_login"],
-                            help: launchAtLoginErrorMessage ?? L10n["settings.general.launch_help"]
+                            help: launchAtLoginErrorMessage
                         ) {
                             Toggle(L10n["settings.launch_at_login"], isOn: $launchAtLogin)
                                 .labelsHidden()
@@ -85,10 +69,7 @@ extension SettingsSceneView {
 
                         settingsDivider
 
-                        settingsRow(
-                            title: L10n["settings.sound_enabled"],
-                            help: L10n["settings.general.sound_help"]
-                        ) {
+                        settingsRow(title: L10n["settings.sound_enabled"]) {
                             Toggle(L10n["settings.sound_enabled"], isOn: $soundEnabled)
                                 .labelsHidden()
                                 .toggleStyle(SettingsSwitchStyle())
@@ -106,30 +87,17 @@ extension SettingsSceneView {
                             title: L10n["settings.general.maximum_history"],
                             help: L10n["settings.general.max_items_help"]
                         ) {
-                            Picker("", selection: maxItemsBinding) {
-                                ForEach(HistoryRetentionPolicy.maxItemsOptions, id: \.self) { value in
-                                    Text(HistoryRetentionPolicy.maxItemsLabel(value)).tag(value)
-                                }
-                            }
-                            .settingsMenuPickerChrome()
-                            .frame(width: Local.Settings.controlColumnWidth)
+                            SettingsDropdown(selection: maxItemsBinding, options: HistoryRetentionPolicy.maxItemsOptions,
+                                             title: HistoryRetentionPolicy.maxItemsLabel)
                             .accessibilityLabel(L10n["settings.general.maximum_history"])
                             .accessibilityIdentifier(AccessibilityIdentifiers.Settings.maxItemsPicker)
                         }
 
                         settingsDivider
 
-                        settingsRow(
-                            title: L10n["settings.general.keep_records_for"],
-                            help: L10n["settings.general.keep_records_help"]
-                        ) {
-                            Picker("", selection: maxAgeBinding) {
-                                ForEach(HistoryRetentionPolicy.maxAgeDayOptions, id: \.self) { value in
-                                    Text(HistoryRetentionPolicy.maxAgeLabel(value)).tag(value)
-                                }
-                            }
-                            .settingsMenuPickerChrome()
-                            .frame(width: Local.Settings.controlColumnWidth)
+                        settingsRow(title: L10n["settings.general.keep_records_for"]) {
+                            SettingsDropdown(selection: maxAgeBinding, options: HistoryRetentionPolicy.maxAgeDayOptions,
+                                             title: HistoryRetentionPolicy.maxAgeLabel)
                             .accessibilityLabel(L10n["settings.general.keep_records_for"])
                             .accessibilityIdentifier(AccessibilityIdentifiers.Settings.maxAgePicker)
                         }
@@ -156,15 +124,11 @@ extension SettingsSceneView {
                         title: L10n["settings.tray_placement"],
                         help: L10n["settings.tray_placement.help"]
                     ) {
-                        Picker("", selection: trayPlacementBinding) {
-                            Text(L10n["settings.tray_placement.bottom"]).tag(TrayPlacement.bottom)
-                            Text(L10n["settings.tray_placement.left"]).tag(TrayPlacement.left)
-                            Text(L10n["settings.tray_placement.right"]).tag(TrayPlacement.right)
+                        segmentedTabs(selection: trayPlacementBinding, options: [.left, .right, .bottom]) {
+                            L10n["settings.tray_placement.\($0.rawValue)"]
                         }
-                            .settingsMenuPickerChrome()
-                            .fixedSize()
-                            .accessibilityLabel(L10n["settings.tray_placement"])
-                            .accessibilityIdentifier(AccessibilityIdentifiers.Settings.trayPlacementPicker)
+                        .accessibilityLabel(L10n["settings.tray_placement"])
+                        .accessibilityIdentifier(AccessibilityIdentifiers.Settings.trayPlacementPicker)
                     }
 
                     settingsDivider
@@ -173,14 +137,11 @@ extension SettingsSceneView {
                         title: L10n["settings.card_click_mode"],
                         help: L10n["settings.card_click_mode.help"]
                     ) {
-                        Picker("", selection: cardClickModeBinding) {
-                            Text(L10n["settings.card_click_mode.speed"]).tag(CardClickMode.speed)
-                            Text(L10n["settings.card_click_mode.select_first"]).tag(CardClickMode.enhanced)
+                        segmentedTabs(selection: cardClickModeBinding, options: [.speed, .enhanced]) {
+                            L10n[$0 == .speed ? "settings.card_click_mode.speed" : "settings.card_click_mode.select_first"]
                         }
-                            .settingsMenuPickerChrome()
-                            .fixedSize()
-                            .accessibilityLabel(L10n["settings.card_click_mode"])
-                            .accessibilityIdentifier(AccessibilityIdentifiers.Settings.cardClickModeToggle)
+                        .accessibilityLabel(L10n["settings.card_click_mode"])
+                        .accessibilityIdentifier(AccessibilityIdentifiers.Settings.cardClickModeToggle)
                     }
 
                     settingsDivider
@@ -200,7 +161,7 @@ extension SettingsSceneView {
                 }
 
             }
-            .padding(.vertical, 24)
+            .padding(.bottom, 24)
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
@@ -247,6 +208,30 @@ extension SettingsSceneView {
             get: { CardClickMode.resolved(stored: cardClickModeRaw) },
             set: { cardClickModeRaw = $0.rawValue }
         )
+    }
+
+    private func segmentedTabs<Value: Hashable>(selection: Binding<Value>, options: [Value],
+                                                 title: @escaping (Value) -> String) -> some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                let selected = selection.wrappedValue == option
+                Button { selection.wrappedValue = option } label: {
+                    Text(title(option))
+                        .font(.system(size: UIConstants.TypeSize.label, weight: .semibold))
+                        .padding(.horizontal, UIConstants.Radius.button)
+                        .frame(height: UIConstants.Settings.compactControlHeight - 2 * Local.Settings.segmentInset)
+                        .background(selected ? Color.white : .clear,
+                                    in: RoundedRectangle(cornerRadius: UIConstants.Radius.sm))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SegmentTextStyle(selected: selected))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(Local.Settings.segmentInset)
+        .background(PastryPalette.hairline, in: RoundedRectangle(cornerRadius: UIConstants.Radius.control))
+        .fixedSize()
+        .accessibilityElement(children: .contain)
     }
 
     var trayPlacementBinding: Binding<TrayPlacement> {

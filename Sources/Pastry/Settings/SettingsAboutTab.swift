@@ -16,11 +16,6 @@ extension SettingsSceneView {
     var aboutTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                settingsPaneHeader(
-                    title: L10n["settings.tab.about"],
-                    subtitle: L10n["settings.about.subtitle"]
-                )
-
                 aboutIdentitySection
 
                 HStack(alignment: .top, spacing: 12) {
@@ -71,7 +66,7 @@ extension SettingsSceneView {
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
-            .padding(.vertical, 24)
+            .padding(.bottom, 24)
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
@@ -95,12 +90,12 @@ extension SettingsSceneView {
                     )
                 )
                 .font(.system(size: UIConstants.TypeSize.label, weight: .medium))
-                .foregroundStyle(SettingsPalette.muted)
+                .foregroundStyle(PastryPalette.supportingText)
                 .monospacedDigit()
                 .textSelection(.enabled)
                 Text(L10n["about.description"])
                     .font(.system(size: UIConstants.TypeSize.callout))
-                    .foregroundStyle(SettingsPalette.muted)
+                    .foregroundStyle(PastryPalette.bodyText)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -109,7 +104,6 @@ extension SettingsSceneView {
         }
         .padding(UIConstants.Settings.cardPadding)
         .frame(maxWidth: .infinity, minHeight: Local.Settings.aboutHeroMinHeight, alignment: .leading)
-        .settingsCardChrome(cornerRadius: UIConstants.Radius.panel)
     }
 
     var appDisplayName: String {

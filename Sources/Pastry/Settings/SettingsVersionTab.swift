@@ -18,18 +18,13 @@ extension SettingsSceneView {
     var versionTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                settingsPaneHeader(
-                    title: L10n["settings.tab.version"],
-                    subtitle: L10n["settings.version.subtitle"]
-                )
-
                 versionStatusCard
 
                 versionReleaseNotesCard
 
                 Spacer()
             }
-            .padding(.vertical, 24)
+            .padding(.bottom, 24)
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
@@ -47,7 +42,7 @@ extension SettingsSceneView {
                     .foregroundStyle(SettingsPalette.ink)
                 Text(versionStatusSubtitle)
                     .font(.system(size: UIConstants.TypeSize.label))
-                    .foregroundStyle(SettingsPalette.muted)
+                    .foregroundStyle(PastryPalette.supportingText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -136,7 +131,7 @@ extension SettingsSceneView {
             if releaseNotesItems.isEmpty {
                 Text(L10n["settings.version.no_release_notes"])
                     .font(.system(size: UIConstants.TypeSize.callout))
-                    .foregroundStyle(SettingsPalette.muted)
+                    .foregroundStyle(PastryPalette.supportingText)
                     .lineSpacing(3)
                     .textSelection(.enabled)
             } else {
@@ -206,7 +201,7 @@ extension SettingsSceneView {
 
             Text(releaseNoteBody(note))
                 .font(.system(size: UIConstants.TypeSize.callout))
-                .foregroundStyle(SettingsPalette.muted)
+                .foregroundStyle(PastryPalette.bodyText)
                 .lineSpacing(3)
                 .textSelection(.enabled)
         }

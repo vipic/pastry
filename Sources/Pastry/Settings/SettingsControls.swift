@@ -6,15 +6,17 @@ import Carbon
 private enum Local {
     enum Settings {
         static let borderStrongOpacity: Double = 0.50
-        static let switchHeight: CGFloat = 26
+        static let switchHeight: CGFloat = 20
+        static let switchHitHeight: CGFloat = 26
+        static let switchHitWidth: CGFloat = 46
         static let switchShadowIdleOpacity: Double = 0.16
         static let switchShadowIdleRadius: CGFloat = 2
         static let switchShadowPressedOpacity: Double = 0.12
         static let switchShadowPressedRadius: CGFloat = 1
         static let switchShadowY: CGFloat = 1
-        static let switchThumbInset: CGFloat = 3
-        static let switchThumbSize: CGFloat = 20
-        static let switchWidth: CGFloat = 46
+        static let switchThumbInset: CGFloat = 2
+        static let switchThumbSize = switchHeight - 2 * switchThumbInset
+        static let switchWidth: CGFloat = 34
     }
 }
 
@@ -23,6 +25,29 @@ enum SettingsButtonKind {
     case secondary
     case ghost
     case danger
+}
+
+private struct SettingsHoverFeedback: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(hovered && isEnabled ? PastryPalette.hairline : .clear)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .onHover { hovered = $0 }
+    }
+}
+
+extension View {
+    func settingsHoverFeedback(radius: CGFloat = UIConstants.Radius.button) -> some View {
+        modifier(SettingsHoverFeedback(radius: radius))
+    }
 }
 
 struct SettingsPillButtonStyle: ButtonStyle {
@@ -34,8 +59,10 @@ struct SettingsPillButtonStyle: ButtonStyle {
             .font(.system(size: UIConstants.TypeSize.callout, weight: .semibold))
             .foregroundStyle(foreground)
             .padding(.horizontal, 10)
-            .frame(minHeight: UIConstants.Control.iconButtonSize)
+            .frame(minHeight: UIConstants.Settings.compactControlHeight)
             .background(buttonBackground(isPressed: configuration.isPressed))
+            .contentShape(Rectangle())
+            .settingsHoverFeedback()
             .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.98 : 1))
             .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.instant), value: configuration.isPressed)
     }
@@ -90,15 +117,140 @@ struct SettingsPillButtonStyle: ButtonStyle {
     }
 }
 
+private struct DropdownPresentation {
+    let anchor: Anchor<CGRect>
+    let height: CGFloat
+    let dismiss: () -> Void
+    let content: AnyView
+}
+
+private enum DropdownPreference: PreferenceKey {
+    static var defaultValue: DropdownPresentation? { nil }
+    static func reduce(value: inout DropdownPresentation?, nextValue: () -> DropdownPresentation?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
 extension View {
-    /// 设置详情区固定为浅色表面；原生 menu Picker 也必须固定浅色外观，
-    /// 否则系统深色模式下标题与箭头可能和自定义浅色背景失去对比度。
-    func settingsMenuPickerChrome() -> some View {
-        labelsHidden()
-            .pickerStyle(.menu)
+    // 在设置窗口上层绘制，避开分组圆角与 ScrollView 的裁剪。
+    func settingsDropdownLayer() -> some View {
+        overlayPreferenceValue(DropdownPreference.self) { menu in
+            if let menu {
+                GeometryReader { proxy in
+                    let rect = proxy[menu.anchor]
+                    let gap = UIConstants.Radius.sm
+                    let below = rect.maxY + gap
+                    let top = below + menu.height <= proxy.size.height ? below : max(0, rect.minY - gap - menu.height)
+                    ZStack(alignment: .topTrailing) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { menu.dismiss() }
+                            .accessibilityHidden(true)
+                        menu.content
+                            .frame(minWidth: rect.width)
+                            .fixedSize()
+                            .background(PastryPalette.settingsGroup, in: RoundedRectangle(cornerRadius: UIConstants.Radius.card))
+                            .overlay(RoundedRectangle(cornerRadius: UIConstants.Radius.card)
+                                .strokeBorder(PastryPalette.hairline, lineWidth: UIConstants.Stroke.hairline))
+                            .shadow(color: .black.opacity(UIConstants.Shadow.Icon.softOpacity),
+                                    radius: UIConstants.Shadow.Icon.softRadius, y: UIConstants.Shadow.Icon.softY)
+                            .padding(.trailing, max(0, proxy.size.width - rect.maxX))
+                            .padding(.top, top)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in menu.dismiss() }
+                }
+                .transition(.identity)
+            }
+        }
+    }
+}
+
+struct SettingsDropdown<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [Value]
+    let title: (Value) -> String
+    @State private var presented = false
+
+    var body: some View {
+        Button { presented.toggle() } label: {
+            HStack(spacing: UIConstants.Radius.button) {
+                Text(title(selection))
+                    .font(.system(size: UIConstants.TypeSize.callout))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: UIConstants.TypeSize.caption, weight: .semibold))
+                    .foregroundStyle(PastryPalette.muted)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.leading, UIConstants.Radius.card)
+            .padding(.trailing, UIConstants.Radius.control)
+            .frame(height: UIConstants.Settings.compactControlHeight)
+            .background(PastryPalette.hairline, in: RoundedRectangle(cornerRadius: UIConstants.Radius.control))
+            .settingsHoverFeedback(radius: UIConstants.Radius.control)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(PastryPalette.ink)
+        .accessibilityValue(title(selection))
+        .anchorPreference(key: DropdownPreference.self, value: .bounds) { anchor in
+            presented ? DropdownPresentation(anchor: anchor,
+                height: CGFloat(options.count) * UIConstants.Control.iconButtonSize + 2 * UIConstants.Radius.control,
+                dismiss: { presented = false },
+                content: AnyView(SettingsDropdownOptions(selection: $selection, options: options, title: title,
+                                                        dismiss: { presented = false }))) : nil
+        }
+    }
+}
+
+private struct SettingsDropdownOptions<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [Value]
+    let title: (Value) -> String
+    let dismiss: () -> Void
+    @State private var hovered: Value?
+    @FocusState private var focused: Value?
+
+    var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(options, id: \.self) { option in
+                    Button {
+                        dismiss()
+                        selection = option
+                    } label: {
+                        HStack {
+                            Text(title(option))
+                            Spacer(minLength: UIConstants.Radius.button)
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(PastryPalette.muted)
+                                .opacity(option == selection ? 1 : 0)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, UIConstants.Radius.button)
+                        .frame(height: UIConstants.Control.iconButtonSize)
+                        .background(hovered == option || (hovered == nil && focused == option) ? PastryPalette.hairline : .clear,
+                                    in: RoundedRectangle(cornerRadius: UIConstants.Radius.control))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focused($focused, equals: option)
+                    .onHover { inside in
+                        if inside { hovered = option } else if hovered == option { hovered = nil }
+                    }
+                    .accessibilityAddTraits(option == selection ? .isSelected : [])
+                }
+            }
+            .padding(UIConstants.Radius.control)
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(PastryPalette.ink)
-            .tint(PastryPalette.ink)
             .environment(\.colorScheme, .light)
+            .onAppear { hovered = nil; focused = selection }
+            .onMoveCommand { direction in
+                guard let index = options.firstIndex(of: focused ?? selection) else { return }
+                switch direction {
+                case .up: focused = options[max(0, index - 1)]
+                case .down: focused = options[min(options.count - 1, index + 1)]
+                default: return
+                }
+                hovered = nil
+            }
+            .onExitCommand { dismiss() }
     }
 }
 
@@ -138,12 +290,15 @@ struct SettingsSwitchBody: View {
     let isOn: Bool
     let isPressed: Bool
     let animation: Animation?
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule(style: .continuous)
                 .fill(trackFill)
+                .overlay(Capsule().fill(hovered && isEnabled ? PastryPalette.hairline : .clear))
                 .overlay(
                     Capsule(style: .continuous)
                         .stroke(trackStroke, lineWidth: UIConstants.Stroke.hairline)
@@ -162,7 +317,9 @@ struct SettingsSwitchBody: View {
                 .padding(Local.Settings.switchThumbInset)
         }
         .frame(width: Local.Settings.switchWidth, height: Local.Settings.switchHeight)
+        .frame(width: Local.Settings.switchHitWidth, height: Local.Settings.switchHitHeight, alignment: .trailing)
         .contentShape(Capsule(style: .continuous))
+        .onHover { hovered = $0 }
         .animation(animation, value: isOn)
         .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.fast), value: isPressed)
     }
@@ -311,46 +468,83 @@ final class ShortcutCaptureField: NSControl {
     }
 }
 
-struct SettingsWindowChromeConfigurator: NSViewRepresentable {
+/// 让 AppKit 将导航标题和窗口按钮排在同一条工具栏，而不是猜测红绿灯的位置。
+struct SettingsWindowChromeConfigurator<Header: View>: NSViewRepresentable {
     let minSize: NSSize
+    let travel: CGFloat
+    let expanded: Bool
+    let reduceMotion: Bool
+    @ViewBuilder let header: () -> Header
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        view.isHidden = true
-        configureWhenReady(from: view)
-        return view
+    func makeNSView(context: Context) -> ToolbarAnchor {
+        ToolbarAnchor(header: header(), minSize: minSize, travel: travel, inset: expanded ? travel : 0)
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        configureWhenReady(from: view)
+    func updateNSView(_ view: ToolbarAnchor, context: Context) {
+        view.host.rootView = header()
+        view.slide(to: expanded ? travel : 0, animated: !reduceMotion)
     }
 
-    private func configureWhenReady(from view: NSView) {
-        DispatchQueue.main.async {
-            guard let window = view.window else {
-                configureWhenReady(from: view)
-                return
-            }
+    final class ToolbarAnchor: NSView, NSToolbarDelegate {
+        let host: NSHostingView<Header>
+        let minSize: NSSize
+        let headerID = NSToolbarItem.Identifier("settings.navigation")
 
-            if !window.styleMask.contains(.fullSizeContentView) {
-                window.styleMask.insert(.fullSizeContentView)
+        let track = NSView()
+        let leading: NSLayoutConstraint
+
+        init(header: Header, minSize: NSSize, travel: CGFloat, inset: CGFloat) {
+            self.host = NSHostingView(rootView: header)
+            self.minSize = minSize
+            leading = host.leadingAnchor.constraint(equalTo: track.leadingAnchor, constant: inset)
+            super.init(frame: .zero)
+            isHidden = true
+            track.addSubview(host)
+            host.translatesAutoresizingMaskIntoConstraints = false
+            host.sizingOptions = [.intrinsicContentSize]
+            NSLayoutConstraint.activate([
+                leading,
+                host.centerYAnchor.constraint(equalTo: track.centerYAnchor),
+                track.heightAnchor.constraint(equalTo: host.heightAnchor),
+                track.widthAnchor.constraint(equalTo: host.widthAnchor, constant: travel)
+            ])
+            track.setFrameSize(track.fittingSize)
+        }
+
+        func slide(to inset: CGFloat, animated: Bool) {
+            guard leading.constant != inset else { return }
+            track.layoutSubtreeIfNeeded()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = animated ? UIConstants.Motion.medium : 0
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                leading.animator().constant = inset
             }
-            if window.titleVisibility != .hidden {
-                window.titleVisibility = .hidden
-            }
-            if !window.titlebarAppearsTransparent {
-                window.titlebarAppearsTransparent = true
-            }
-            if window.titlebarSeparatorStyle != .none {
-                window.titlebarSeparatorStyle = .none
-            }
-            if window.toolbar != nil {
-                window.toolbar?.isVisible = false
-                window.toolbar = nil
-            }
-            if window.minSize != minSize {
-                window.minSize = minSize
-            }
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            window.minSize = minSize
+            window.toolbarStyle = .unified
+            let toolbar = NSToolbar(identifier: "settings.toolbar")
+            toolbar.displayMode = .iconOnly
+            toolbar.delegate = self
+            window.toolbar = toolbar
+        }
+
+        func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [headerID] }
+        func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [headerID] }
+
+        func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                     willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+            guard id == headerID else { return nil }
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.isNavigational = true
+            item.isBordered = false
+            item.view = track
+            return item
         }
     }
 }

@@ -99,7 +99,7 @@ struct MultiSmartActionPanelView: View {
                 Spacer()
                 Text(selectionBreakdown)
                     .font(.system(size: UIConstants.TypeSize.caption, weight: .medium))
-                    .foregroundStyle(PastryPalette.muted)
+                    .foregroundStyle(PastryPalette.supportingText)
                     .padding(.horizontal, 8)
                     .frame(minHeight: 20)
                     .settingsCardChrome(
@@ -162,7 +162,7 @@ struct MultiSmartActionPanelView: View {
                     }
                     Text(Self.sourceDateFormatter.string(from: item.timestamp))
                         .font(.system(size: UIConstants.TypeSize.caption))
-                        .foregroundStyle(PastryPalette.muted)
+                        .foregroundStyle(PastryPalette.supportingText)
                 }
 
                 if item.sourceFormat == .image {

@@ -6,20 +6,19 @@ import OSLog
 // MARK: - File-local layout (not shared design tokens)
 private enum Local {
     enum Settings {
-        static let metricMinHeight: CGFloat = 70
-        static let metricPadding: CGFloat = 12
-        static let navGlyphSize: CGFloat = 22
-        static let navRowHeight: CGFloat = 34
-        static let paneHeaderMaxWidth: CGFloat = 460
+        static let navGlyphSize: CGFloat = 18
+        static let navLabelSpacing: CGFloat = 7
+        static let navLeadingInset: CGFloat = 5
+        static let navRowHeight: CGFloat = 28
         static let rowVerticalPadding: CGFloat = 10
         static let sectionSpacing: CGFloat = 18
         static let sidebarBottomPadding: CGFloat = 14
-        static let sidebarBrandIconSize: CGFloat = 40
-        static let sidebarBrandSpacing: CGFloat = 10
+        static let headerHeight: CGFloat = 44
+        static let expandedToolbarInset: CGFloat = 76
+        static let toolbarGroupSpacing: CGFloat = 32
+        static let paneInset: CGFloat = 8
         static let sidebarHorizontalPadding: CGFloat = 12
-        static let sidebarTopPadding: CGFloat = 52
         static let sidebarWidth: CGFloat = 206
-        static let sidebarOpacity: Double = 0.92
         static let windowMinHeight: CGFloat = 520
         static let windowMinWidth: CGFloat = 760
     }
@@ -71,6 +70,12 @@ struct SettingsSceneView: View {
     @State var showingClearConfirm = false
     @State var accessibilityTrusted = false
     @State var selectedTab: SettingsTab?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sidebarVisible = true
+    @State private var hoveredTab: SettingsTab?
+    @State private var categorySearch = ""
+    @State private var editingSearch = false
+    @FocusState private var searchFocused: Bool
     @State var selectedLanguage: Language
     @State var excludedBundleIDs: [String] = []
     @State var versionUpdateState: UpdateState = .lastKnown(nil)
@@ -133,37 +138,44 @@ struct SettingsSceneView: View {
             case .about:        return "info.circle"
             }
         }
-        var usesSymbolIcon: Bool {
-            true
-        }
     }
 
     var body: some View {
         ZStack {
-            NavigationSplitView {
+            HStack(spacing: 0) {
                 settingsSidebar
-                    .navigationSplitViewColumnWidth(
-                        min: Local.Settings.sidebarWidth,
-                        ideal: Local.Settings.sidebarWidth,
-                        max: Local.Settings.sidebarWidth
-                    )
-            } detail: {
-                detail(for: selectedTab ?? .general)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(SettingsPalette.cream)
+                    .frame(width: sidebarVisible ? Local.Settings.sidebarWidth : 0, alignment: .trailing)
+                    .clipped()
+                    .allowsHitTesting(sidebarVisible)
+                    .accessibilityHidden(!sidebarVisible)
+                VStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(height: Local.Settings.headerHeight)
+                    detail(for: selectedTab ?? .general)
+                        .clipped()
+                        .padding(.top, Local.Settings.paneInset)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .background(.white, in: RoundedRectangle(cornerRadius: sidebarVisible ? UIConstants.Radius.panel : 0))
+                .padding([.vertical, .trailing], sidebarVisible ? Local.Settings.paneInset : 0)
             }
-            .navigationSplitViewStyle(.balanced)
-            .toolbar(removing: .sidebarToggle)
-            .toolbarVisibility(.hidden, for: .windowToolbar)
-            .background(SettingsPalette.cream)
+            .onChange(of: sidebarVisible) { _, visible in
+                if !visible { editingSearch = false }
+            }
+            .settingsDropdownLayer()
+            .scrollIndicators(.never)
+            .environment(\.colorScheme, .light)
+            .background(PastryPalette.settingsGroup)
             .ignoresSafeArea(.container, edges: .top)
             .background(
                 SettingsWindowChromeConfigurator(
                     minSize: NSSize(
                         width: Local.Settings.windowMinWidth,
                         height: Local.Settings.windowMinHeight
-                    )
-                )
+                    ),
+                    travel: Local.Settings.expandedToolbarInset,
+                    expanded: sidebarVisible,
+                    reduceMotion: reduceMotion
+                ) { windowHeader }
             )
             .accessibilityIdentifier(AccessibilityIdentifiers.Settings.root)
             .onAppear { refreshAccessibilityStatus() }
@@ -206,25 +218,104 @@ struct SettingsSceneView: View {
         }
     }
 
-    var settingsSidebar: some View {
-        VStack(alignment: .leading, spacing: Local.Settings.sectionSpacing) {
-            HStack(spacing: Local.Settings.sidebarBrandSpacing) {
-                AppIconImageView(size: Local.Settings.sidebarBrandIconSize)
-                    .shadow(color: .black.opacity(UIConstants.Shadow.Icon.opacity), radius: UIConstants.Shadow.Icon.radius, x: 0, y: UIConstants.Shadow.Icon.y)
+    private var sidebarAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.medium)
+    }
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Pastry")
-                        .font(.system(size: UIConstants.TypeSize.title, weight: .bold))
-                        .foregroundStyle(.white.opacity(UIConstants.OnDark.textPrimary))
-                    Text(L10n["settings.sidebar.subtitle"])
-                        .font(.system(size: UIConstants.TypeSize.label))
-                        .foregroundStyle(.white.opacity(UIConstants.OnDark.textTertiary))
+    private var windowHeader: some View {
+        HStack(spacing: Local.Settings.toolbarGroupSpacing) {
+            sidebarToggle
+            // 工具栏按最宽的本地化标题占位，切换分类时不触发原生工具栏重新定宽。
+            ZStack(alignment: .leading) {
+                ForEach(SettingsTab.allCases) { tab in
+                    toolbarTabLabel(tab)
+                        .hidden()
+                        .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 6)
+            .overlay(alignment: .leading) {
+                toolbarTabLabel(selectedTab ?? .general)
+            }
+            .labelStyle(.titleAndIcon)
+            .fontWeight(.semibold)
+            .foregroundStyle(PastryPalette.ink)
+            .lineLimit(1)
+            .offset(x: sidebarVisible ? 0 : Local.Settings.paneInset - Local.Settings.toolbarGroupSpacing)
+            .animation(sidebarAnimation, value: sidebarVisible)
+        }
+        .foregroundStyle(PastryPalette.muted)
+        .fixedSize()
+        .environment(\.colorScheme, .light)
+    }
+
+    private func toolbarTabLabel(_ tab: SettingsTab) -> some View {
+        Label { Text(tab.label) } icon: { navigationGlyph(tab.icon) }
+    }
+
+    private func navigationGlyph(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.semibold)
+            .foregroundStyle(PastryPalette.muted)
+            .frame(width: UIConstants.TypeSize.body, height: UIConstants.TypeSize.body)
+            .frame(width: Local.Settings.navGlyphSize, height: Local.Settings.navGlyphSize)
+            .accessibilityHidden(true)
+    }
+
+    private var sidebarToggle: some View {
+        Button { withAnimation(sidebarAnimation) { sidebarVisible.toggle() } } label: {
+            navigationGlyph("sidebar.left")
+                .frame(width: Local.Settings.navRowHeight, height: Local.Settings.navRowHeight)
+                .contentShape(Rectangle())
+                .settingsHoverFeedback()
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(PastryPalette.muted)
+        .accessibilityLabel(L10n[sidebarVisible ? "settings.sidebar.hide" : "settings.sidebar.show"])
+        .help(L10n[sidebarVisible ? "settings.sidebar.hide" : "settings.sidebar.show"])
+    }
+
+    var settingsSidebar: some View {
+        VStack(alignment: .leading, spacing: Local.Settings.paneInset) {
+            Color.clear.frame(height: Local.Settings.headerHeight)
+
+            HStack(spacing: Local.Settings.navLabelSpacing) {
+                navigationGlyph("magnifyingglass")
+                if editingSearch {
+                    TextField(L10n["settings.sidebar.search"], text: $categorySearch)
+                        .textFieldStyle(.plain)
+                        .foregroundStyle(PastryPalette.ink)
+                        .focused($searchFocused)
+                        .onAppear { searchFocused = true }
+                        .onChange(of: searchFocused) { _, focused in
+                            if !focused { editingSearch = false }
+                        }
+                        .onSubmit { editingSearch = false }
+                        .onExitCommand { editingSearch = false }
+                } else {
+                    Button { editingSearch = true } label: {
+                        Text(categorySearch.isEmpty ? L10n["settings.sidebar.search"] : categorySearch)
+                            .foregroundStyle(categorySearch.isEmpty ? PastryPalette.muted : PastryPalette.ink)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n["settings.sidebar.search"])
+                    .accessibilityValue(categorySearch)
+                }
+            }
+            .padding(.leading, Local.Settings.navLeadingInset)
+            .padding(.trailing, Local.Settings.sidebarHorizontalPadding)
+            .frame(height: Local.Settings.navRowHeight)
+            .background(PastryPalette.ink.opacity(UIConstants.Settings.washOpacity), in: RoundedRectangle(cornerRadius: UIConstants.Radius.button))
+            .contentShape(Rectangle())
+            .settingsHoverFeedback()
+            .simultaneousGesture(TapGesture().onEnded { editingSearch = true })
 
             VStack(spacing: 4) {
-                ForEach(SettingsTab.allCases) { tab in
+                ForEach(SettingsTab.allCases.filter { categorySearch.isEmpty || $0.label.localizedStandardContains(categorySearch) }) { tab in
                     sidebarTabButton(tab)
                 }
             }
@@ -232,69 +323,46 @@ struct SettingsSceneView: View {
             Spacer()
         }
         .padding(.horizontal, Local.Settings.sidebarHorizontalPadding)
-        .padding(.top, Local.Settings.sidebarTopPadding)
         .padding(.bottom, Local.Settings.sidebarBottomPadding)
         .frame(width: Local.Settings.sidebarWidth)
-        .background(SettingsPalette.sidebar.opacity(Local.Settings.sidebarOpacity))
-        .ignoresSafeArea(.container, edges: .top)
+
     }
 
     func sidebarTabButton(_ tab: SettingsTab) -> some View {
         let isSelected = selectedTab == tab
         let selectTab = {
+            editingSearch = false
             withAnimation(.easeInOut(duration: UIConstants.Motion.fast)) {
                 selectedTab = tab
             }
         }
         return Button(action: selectTab) {
-            HStack(spacing: 8) {
-                sidebarTabGlyph(tab, isSelected: isSelected)
+            HStack(spacing: Local.Settings.navLabelSpacing) {
+                navigationGlyph(tab.icon)
                 Text(tab.label)
                     .font(.system(size: UIConstants.TypeSize.body, weight: .medium))
-                    .foregroundStyle(isSelected ? .white : .white.opacity(UIConstants.OnDark.textIdle))
+                    .foregroundStyle(PastryPalette.ink)
                 Spacer()
             }
-            .padding(.horizontal, 9)
+            .padding(.leading, Local.Settings.navLeadingInset)
             .frame(height: Local.Settings.navRowHeight)
             .background(
                 RoundedRectangle(cornerRadius: UIConstants.Radius.button, style: .continuous)
-                    .fill(isSelected ? .white.opacity(UIConstants.OnDark.fillHover) : .clear)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: UIConstants.Radius.button, style: .continuous)
-                            .stroke(isSelected ? .white.opacity(UIConstants.OnDark.fillSubtle) : .clear, lineWidth: UIConstants.Stroke.hairline)
-                    )
+                    .fill(isSelected ? PastryPalette.hairline : (hoveredTab == tab ? PastryPalette.ink.opacity(UIConstants.Settings.washOpacity) : .clear))
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
+        .onHover { inside in
+            if inside { hoveredTab = tab }
+            else if hoveredTab == tab { hoveredTab = nil }
+        }
         .accessibilityRepresentation {
             Button(tab.label, action: selectTab)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityIdentifier(AccessibilityIdentifiers.Settings.sidebarTab(tab.rawValue))
         }
-    }
-
-    @ViewBuilder
-    func sidebarTabGlyph(_ tab: SettingsTab, isSelected: Bool) -> some View {
-        let foreground = isSelected ? PastryPalette.warmInk : .white.opacity(UIConstants.OnDark.textSecondary)
-        let background = isSelected ? PastryPalette.warmGold : .white.opacity(UIConstants.OnDark.fillSubtle)
-
-        Group {
-            if tab.usesSymbolIcon {
-                Image(systemName: tab.icon)
-                    .font(.system(size: UIConstants.TypeSize.callout, weight: .semibold))
-            } else {
-                Text(tab.icon)
-                    .font(.system(size: UIConstants.TypeSize.callout, weight: .heavy))
-            }
-        }
-        .foregroundStyle(foreground)
-        .frame(width: Local.Settings.navGlyphSize, height: Local.Settings.navGlyphSize)
-        .background(
-            RoundedRectangle(cornerRadius: UIConstants.Radius.control, style: .continuous)
-                .fill(background)
-        )
     }
 
 
@@ -312,61 +380,19 @@ struct SettingsSceneView: View {
         }
     }
 
-    func settingsPaneHeader(title: String, subtitle: String) -> some View {
-        HStack(alignment: .top, spacing: Local.Settings.sectionSpacing) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(title)
-                    .font(.system(size: UIConstants.TypeSize.display, weight: .bold))
-                    .foregroundStyle(SettingsPalette.ink)
-                Text(subtitle)
-                    .font(.system(size: UIConstants.TypeSize.body))
-                    .foregroundStyle(SettingsPalette.muted)
-                    .lineSpacing(1)
-                    .frame(maxWidth: Local.Settings.paneHeaderMaxWidth, alignment: .leading)
-            }
-
-            Spacer()
-        }
-        .padding(.bottom, 6)
-    }
-
-    func metricCard(value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(value)
-                .font(.system(size: UIConstants.TypeSize.headline, weight: .bold))
-                .foregroundStyle(SettingsPalette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            Text(label)
-                .font(.system(size: UIConstants.TypeSize.label))
-                .foregroundStyle(SettingsPalette.muted)
-                .lineLimit(1)
-        }
-        .padding(Local.Settings.metricPadding)
-        .frame(maxWidth: .infinity, minHeight: Local.Settings.metricMinHeight, alignment: .leading)
-        .settingsCardChrome(fill: SettingsPalette.cardFillSoft)
-    }
-
     func settingsSection<Content: View>(
         title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title.uppercased())
-                .font(.system(size: UIConstants.TypeSize.label, weight: .bold))
-                .foregroundStyle(SettingsPalette.muted)
-                .padding(.horizontal, UIConstants.Settings.rowHorizontalPadding)
-                .padding(.top, 12)
-                .padding(.bottom, 9)
-
-            Rectangle()
-                .fill(SettingsPalette.ink.opacity(UIConstants.Settings.hairlineOpacity))
-                .frame(height: 1)
-
-            content()
+        VStack(alignment: .leading, spacing: Local.Settings.paneInset) {
+            Text(title)
+                .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
+                .foregroundStyle(PastryPalette.ink)
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PastryPalette.settingsGroup)
+                .clipShape(RoundedRectangle(cornerRadius: UIConstants.Radius.card))
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .settingsCardChrome(clip: true)
     }
 
     func settingsRow<Control: View>(
@@ -379,11 +405,11 @@ struct SettingsSceneView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
-                    .foregroundStyle(danger ? PastryPalette.danger : SettingsPalette.ink)
+                    .foregroundStyle(danger ? PastryPalette.danger : PastryPalette.bodyText)
                 if let help {
                     Text(help)
                         .font(.system(size: UIConstants.TypeSize.label))
-                        .foregroundStyle(SettingsPalette.muted)
+                        .foregroundStyle(PastryPalette.supportingText)
                         .lineLimit(2)
                 }
             }
@@ -400,7 +426,7 @@ struct SettingsSceneView: View {
     var settingsDivider: some View {
         Rectangle()
             .fill(SettingsPalette.ink.opacity(UIConstants.Settings.hairlineOpacity))
-            .frame(height: 1)
+            .frame(height: UIConstants.Stroke.hairline)
             .padding(.horizontal, UIConstants.Settings.rowHorizontalPadding)
     }
 }

@@ -1,21 +1,15 @@
 import SwiftUI
 
-// MARK: - File-local layout (not shared design tokens)
-private enum Local {
-    enum Settings {
-        static let headerSubtitleMaxWidth: CGFloat = 460
-    }
-}
-
 extension SettingsSceneView {
     var appleIntelligenceTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                appleIntelligenceHeader
-
+                semanticModelStatusBadge
+                Text(L10n["settings.apple_intelligence.subtitle"])
+                    .foregroundStyle(PastryPalette.supportingText)
                 appleIntelligenceSection
             }
-            .padding(.vertical, 24)
+            .padding(.bottom, 24)
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
@@ -29,32 +23,6 @@ extension SettingsSceneView {
                 disableAppleIntelligenceWhenModelUnavailable()
             }
         }
-    }
-
-    var appleIntelligenceHeader: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 10) {
-                    Text(L10n["settings.tab.apple_intelligence"])
-                        .font(.system(size: UIConstants.TypeSize.display, weight: .bold))
-                        .foregroundStyle(SettingsPalette.ink)
-
-                    semanticModelStatusBadge
-                }
-
-                Text(L10n["settings.apple_intelligence.subtitle"])
-                    .font(.system(size: UIConstants.TypeSize.body))
-                    .foregroundStyle(SettingsPalette.muted)
-                    .lineSpacing(1)
-                    .frame(
-                        maxWidth: Local.Settings.headerSubtitleMaxWidth,
-                        alignment: .leading
-                    )
-            }
-
-            Spacer()
-        }
-        .padding(.bottom, 6)
     }
 
     var semanticModelStatusBadge: some View {
@@ -144,7 +112,7 @@ extension SettingsSceneView {
                     .foregroundStyle(SettingsPalette.ink)
                 Text(L10n[semanticIndexActionHelpKey])
                     .font(.system(size: UIConstants.TypeSize.label))
-                    .foregroundStyle(SettingsPalette.muted)
+                    .foregroundStyle(PastryPalette.supportingText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -14,11 +14,6 @@ extension SettingsSceneView {
     var securityTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                settingsPaneHeader(
-                    title: L10n["settings.tab.security"],
-                    subtitle: L10n["settings.security.subtitle"]
-                )
-
                 securityPermissionCard
 
                 settingsSection(title: L10n["settings.security.privacy"]) {
@@ -36,21 +31,21 @@ extension SettingsSceneView {
                     }
                 }
 
-                settingsSection(title: excludedAppsSectionTitle) {
-                    VStack(spacing: Local.excludedAppsRowSpacing) {
-                        excludedAppsList
+                VStack(alignment: .leading, spacing: Local.excludedAppsRowSpacing) {
+                    Text(excludedAppsSectionTitle)
+                        .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
+                        .foregroundStyle(PastryPalette.ink)
+                    excludedAppsList
 
-                        Button(action: addExcludedApp) {
-                            Text(L10n["settings.excluded_add"])
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(SettingsPillButtonStyle(kind: .secondary))
-                        .accessibilityRepresentation {
-                            Button(L10n["settings.excluded_add"], action: addExcludedApp)
-                                .accessibilityIdentifier(AccessibilityIdentifiers.Settings.excludedAddButton)
-                        }
+                    Button(action: addExcludedApp) {
+                        Text(L10n["settings.excluded_add"])
+                            .frame(maxWidth: .infinity)
                     }
-                    .padding(UIConstants.Settings.rowHorizontalPadding)
+                    .buttonStyle(SettingsPillButtonStyle(kind: .secondary))
+                    .accessibilityRepresentation {
+                        Button(L10n["settings.excluded_add"], action: addExcludedApp)
+                            .accessibilityIdentifier(AccessibilityIdentifiers.Settings.excludedAddButton)
+                    }
                 }
 
                 settingsSection(title: L10n["settings.advanced"]) {
@@ -68,7 +63,7 @@ extension SettingsSceneView {
                     }
                 }
             }
-            .padding(.vertical, 24)
+            .padding(.bottom, 24)
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
@@ -101,7 +96,7 @@ extension SettingsSceneView {
                     .foregroundStyle(SettingsPalette.ink)
                 Text(model.subtitle)
                     .font(.system(size: UIConstants.TypeSize.label))
-                    .foregroundStyle(SettingsPalette.muted)
+                    .foregroundStyle(PastryPalette.supportingText)
             }
 
             Spacer()
@@ -129,7 +124,7 @@ extension SettingsSceneView {
     var excludedEmptyRow: some View {
         Text(L10n["settings.excluded_empty"])
             .font(.system(size: UIConstants.TypeSize.label))
-            .foregroundStyle(SettingsPalette.muted)
+            .foregroundStyle(PastryPalette.supportingText)
             .frame(maxWidth: .infinity, minHeight: UIConstants.Badge.statusSize, alignment: .leading)
             .padding(.horizontal, 10)
             .background(SettingsPalette.ink.opacity(UIConstants.Settings.washOpacity), in: RoundedRectangle(cornerRadius: UIConstants.Radius.card, style: .continuous))
@@ -137,29 +132,30 @@ extension SettingsSceneView {
 
     @ViewBuilder
     var excludedAppsList: some View {
-        if installedExcludedBundleIDs.isEmpty {
+        let bundleIDs = installedExcludedBundleIDs
+        if bundleIDs.isEmpty {
             excludedEmptyRow
         } else {
             ScrollView(.vertical) {
-                LazyVStack(spacing: Local.excludedAppsRowSpacing) {
-                    ForEach(installedExcludedBundleIDs, id: \.self) { bundleID in
+                LazyVStack(spacing: 0) {
+                    ForEach(bundleIDs, id: \.self) { bundleID in
                         excludedAppRow(bundleID)
+                            .overlay(alignment: .bottom) {
+                                if bundleID != bundleIDs.last {
+                                    Rectangle()
+                                        .fill(PastryPalette.hairline)
+                                        .frame(height: UIConstants.Stroke.hairline)
+                                        .padding(.horizontal, UIConstants.Settings.rowHorizontalPadding)
+                                }
+                            }
                     }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: excludedAppsListHeight)
+            .frame(height: CGFloat(min(bundleIDs.count, Local.excludedAppsVisibleRowCount)) * UIConstants.Badge.statusSize)
+            .background(SettingsPalette.ink.opacity(UIConstants.Settings.washOpacity))
+            .clipShape(RoundedRectangle(cornerRadius: UIConstants.Radius.card, style: .continuous))
         }
-    }
-
-    var excludedAppsListHeight: CGFloat {
-        let visibleCount = min(
-            installedExcludedBundleIDs.count,
-            Local.excludedAppsVisibleRowCount
-        )
-        let rowHeights = CGFloat(visibleCount) * UIConstants.Badge.statusSize
-        let spacingCount = max(visibleCount - 1, 0)
-        return rowHeights + CGFloat(spacingCount) * Local.excludedAppsRowSpacing
     }
 
     func excludedAppRow(_ bundleID: String) -> some View {
@@ -171,7 +167,7 @@ extension SettingsSceneView {
 
             Text(displayName(for: bundleID))
                 .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
-                .foregroundStyle(SettingsPalette.ink)
+                .foregroundStyle(PastryPalette.bodyText)
                 .lineLimit(1)
 
             Spacer()
@@ -189,7 +185,6 @@ extension SettingsSceneView {
         .padding(.leading, 7)
         .padding(.trailing, 10)
         .frame(height: UIConstants.Badge.statusSize)
-        .background(SettingsPalette.ink.opacity(UIConstants.Settings.washOpacity), in: RoundedRectangle(cornerRadius: UIConstants.Radius.card, style: .continuous))
     }
 
     // MARK: - 辅助

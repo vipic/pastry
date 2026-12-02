@@ -459,7 +459,7 @@ private struct SmartActionImagePanelView: View {
             if let subtitle {
                 Text(subtitle)
                     .font(.system(size: UIConstants.TypeSize.label))
-                    .foregroundStyle(PastryPalette.muted)
+                    .foregroundStyle(PastryPalette.supportingText)
             }
         }
     }
@@ -912,7 +912,7 @@ private struct SmartActionPanelView: View {
             if let subtitle {
                 Text(subtitle)
                     .font(.system(size: UIConstants.TypeSize.label))
-                    .foregroundStyle(PastryPalette.muted)
+                    .foregroundStyle(PastryPalette.supportingText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

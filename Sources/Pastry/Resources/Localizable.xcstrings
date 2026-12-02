@@ -955,13 +955,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择托盘默认打开的屏幕边缘；拖动只调整当前显示。"
+            "value": "选择托盘默认打开的屏幕边缘（拖动只调整当前显示）。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose the default screen edge. Dragging only moves the current tray."
+            "value": "Choose the default screen edge (dragging only moves the current tray)."
           }
         }
       }
@@ -972,13 +972,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "位于屏幕底侧"
+            "value": "底部"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bottom of Screen"
+            "value": "Bottom"
           }
         }
       }
@@ -989,13 +989,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "位于屏幕左侧"
+            "value": "左侧"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Left Side of Screen"
+            "value": "Left"
           }
         }
       }
@@ -1006,13 +1006,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "位于屏幕右侧"
+            "value": "右侧"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Right Side of Screen"
+            "value": "Right"
           }
         }
       }
@@ -1192,6 +1192,27 @@
       "localizations": {
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "重新建立" } },
         "en": { "stringUnit": { "state": "translated", "value": "Rebuild" } }
+      }
+    },
+    "settings.sidebar.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "搜索" } },
+        "en": { "stringUnit": { "state": "translated", "value": "Search" } }
+      }
+    },
+    "settings.sidebar.hide": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "收起侧栏" } },
+        "en": { "stringUnit": { "state": "translated", "value": "Hide sidebar" } }
+      }
+    },
+    "settings.sidebar.show": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "展开侧栏" } },
+        "en": { "stringUnit": { "state": "translated", "value": "Show sidebar" } }
       }
     },
     "settings.sidebar.subtitle": {

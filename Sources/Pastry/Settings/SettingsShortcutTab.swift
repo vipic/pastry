@@ -23,11 +23,6 @@ extension SettingsSceneView {
     var shortcutTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                settingsPaneHeader(
-                    title: L10n["settings.tab.shortcut"],
-                    subtitle: L10n["settings.shortcut.subtitle"]
-                )
-
                 shortcutHero
 
                 settingsSection(title: L10n["shortcut.section_title"]) {
@@ -36,7 +31,7 @@ extension SettingsSceneView {
 
                 Spacer()
             }
-            .padding(.vertical, 24)
+            .padding(.bottom, 24)
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
