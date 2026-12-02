@@ -146,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.delegate = delegate
         delegate.selfRetain()
         settingsWindow = window
-        ForegroundWindowActivity.shared.open(window)
+        // 设置窗口可直接获得键盘焦点，无需切换应用身份并重建系统菜单栏。
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
