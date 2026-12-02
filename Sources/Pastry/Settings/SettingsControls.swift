@@ -29,6 +29,7 @@ enum SettingsButtonKind {
 
 private struct SettingsHoverFeedback: ViewModifier {
     let radius: CGFloat
+    let tint: Color
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovered = false
 
@@ -36,7 +37,7 @@ private struct SettingsHoverFeedback: ViewModifier {
         content
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(hovered && isEnabled ? PastryPalette.hairline : .clear)
+                    .fill(hovered && isEnabled ? tint : .clear)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -45,13 +46,14 @@ private struct SettingsHoverFeedback: ViewModifier {
 }
 
 extension View {
-    func settingsHoverFeedback(radius: CGFloat = UIConstants.Radius.button) -> some View {
-        modifier(SettingsHoverFeedback(radius: radius))
+    func settingsHoverFeedback(radius: CGFloat = UIConstants.Radius.button, tint: Color = PastryPalette.hairline) -> some View {
+        modifier(SettingsHoverFeedback(radius: radius, tint: tint))
     }
 }
 
 struct SettingsPillButtonStyle: ButtonStyle {
     var kind: SettingsButtonKind = .secondary
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -62,7 +64,7 @@ struct SettingsPillButtonStyle: ButtonStyle {
             .frame(minHeight: UIConstants.Settings.compactControlHeight)
             .background(buttonBackground(isPressed: configuration.isPressed))
             .contentShape(Rectangle())
-            .settingsHoverFeedback()
+            .settingsHoverFeedback(tint: kind == .danger && colorScheme == .dark ? PastryPalette.dangerText.opacity(UIConstants.Settings.hairlineOpacity) : PastryPalette.hairline)
             .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.98 : 1))
             .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.instant), value: configuration.isPressed)
     }
@@ -72,7 +74,7 @@ struct SettingsPillButtonStyle: ButtonStyle {
         case .primary:
             return .white
         case .danger:
-            return .white
+            return colorScheme == .dark ? PastryPalette.dangerText : .white
         case .secondary:
             return PastryPalette.ink
         case .ghost:
@@ -94,12 +96,12 @@ struct SettingsPillButtonStyle: ButtonStyle {
         switch kind {
         case .primary:
             return PastryPalette.primaryActionFill
-        case .secondary:
-            return Color.white.opacity(UIConstants.Settings.secondaryFillOpacity)
+        case .danger where colorScheme == .light:
+            return PastryPalette.danger
+        case .secondary, .danger:
+            return PastryPalette.controlSurface.opacity(UIConstants.Settings.secondaryFillOpacity)
         case .ghost:
             return .clear
-        case .danger:
-            return PastryPalette.danger
         }
     }
 
@@ -107,12 +109,12 @@ struct SettingsPillButtonStyle: ButtonStyle {
         switch kind {
         case .primary:
             return PastryPalette.warmBorder.opacity(Local.Settings.borderStrongOpacity)
-        case .secondary:
+        case .danger where colorScheme == .light:
+            return PastryPalette.dangerBorder.opacity(Local.Settings.borderStrongOpacity)
+        case .secondary, .danger:
             return PastryPalette.ink.opacity(UIConstants.Settings.borderOpacity)
         case .ghost:
             return .clear
-        case .danger:
-            return PastryPalette.dangerBorder.opacity(Local.Settings.borderStrongOpacity)
         }
     }
 }
@@ -239,7 +241,6 @@ private struct SettingsDropdownOptions<Value: Hashable>: View {
             .padding(UIConstants.Radius.control)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(PastryPalette.ink)
-            .environment(\.colorScheme, .light)
             .onAppear { hovered = nil; focused = selection }
             .onMoveCommand { direction in
                 guard let index = options.firstIndex(of: focused ?? selection) else { return }
@@ -305,7 +306,7 @@ struct SettingsSwitchBody: View {
                 )
 
             Circle()
-                .fill(Color.white)
+                .fill(isOn ? PastryPalette.switchOnThumb : Color.white)
                 .shadow(
                     color: .black.opacity(isPressed ? Local.Settings.switchShadowPressedOpacity : Local.Settings.switchShadowIdleOpacity),
                     radius: isPressed ? Local.Settings.switchShadowPressedRadius : Local.Settings.switchShadowIdleRadius,
@@ -326,12 +327,14 @@ struct SettingsSwitchBody: View {
 
     private var trackFill: Color {
         isOn
-            ? PastryPalette.warmAccent
+            ? PastryPalette.switchOn
             : PastryPalette.switchOff
     }
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var trackStroke: Color {
-        isOn
+        isOn && colorScheme == .light
             ? PastryPalette.warmBorder.opacity(Local.Settings.borderStrongOpacity)
             : PastryPalette.ink.opacity(UIConstants.Settings.borderOpacity)
     }

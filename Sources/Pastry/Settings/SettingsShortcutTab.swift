@@ -111,7 +111,7 @@ extension SettingsSceneView {
             .frame(height: UIConstants.Settings.rowMinHeight)
             .background(
                 RoundedRectangle(cornerRadius: UIConstants.Radius.panel, style: .continuous)
-                    .fill(Color.white.opacity(UIConstants.Settings.pressedOpacity))
+                    .fill(PastryPalette.controlSurface.opacity(UIConstants.Settings.pressedOpacity))
                     .overlay(
                         RoundedRectangle(cornerRadius: UIConstants.Radius.panel, style: .continuous)
                             .stroke(SettingsPalette.ink.opacity(UIConstants.Settings.borderOpacity), lineWidth: UIConstants.Stroke.hairline)
@@ -138,8 +138,8 @@ extension SettingsSceneView {
                     .fill(
                         LinearGradient(
                             colors: [
-                                .white,
-                                PastryPalette.cream
+                                PastryPalette.controlSurface,
+                                PastryPalette.keycapBase
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -154,7 +154,7 @@ extension SettingsSceneView {
                             .stroke(.white.opacity(Local.Settings.keycapHighlightOpacity), lineWidth: UIConstants.Stroke.hairline)
                             .padding(1)
                     )
-                    .shadow(color: SettingsPalette.ink.opacity(Local.Settings.keycapShadowOpacity), radius: 0, x: 0, y: Local.Settings.keycapShadowY)
+                    .shadow(color: PastryPalette.lightInk.opacity(Local.Settings.keycapShadowOpacity), radius: 0, x: 0, y: Local.Settings.keycapShadowY)
             )
     }
 

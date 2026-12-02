@@ -600,13 +600,13 @@ struct ClipboardCardView: View {
 
     private var headerPrimaryForeground: Color {
         usesDarkHeaderForeground
-            ? PastryPalette.ink.opacity(UIConstants.OnDark.textPrimary)
+            ? PastryPalette.lightInk.opacity(UIConstants.OnDark.textPrimary)
             : Color.white.opacity(UIConstants.OnDark.textPrimary)
     }
 
     private var headerSecondaryForeground: Color {
         usesDarkHeaderForeground
-            ? PastryPalette.ink.opacity(UIConstants.OnDark.textSecondary)
+            ? PastryPalette.lightInk.opacity(UIConstants.OnDark.textSecondary)
             : Color.white.opacity(UIConstants.OnDark.textSecondary)
     }
 

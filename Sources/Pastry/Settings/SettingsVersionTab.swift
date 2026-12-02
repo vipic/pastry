@@ -150,7 +150,7 @@ extension SettingsSceneView {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: UIConstants.Radius.panel, style: .continuous)
-                .fill(.white.opacity(Local.Settings.releaseNotesFillOpacity))
+                .fill(PastryPalette.controlSurface.opacity(Local.Settings.releaseNotesFillOpacity))
                 .overlay(
                     RoundedRectangle(cornerRadius: UIConstants.Radius.panel, style: .continuous)
                         .stroke(SettingsPalette.ink.opacity(UIConstants.Settings.hairlineOpacity), lineWidth: UIConstants.Stroke.hairline)
@@ -279,7 +279,7 @@ extension SettingsSceneView {
         case .error:
             return PastryPalette.danger.opacity(UIConstants.Settings.washOpacity)
         default:
-            return .white.opacity(UIConstants.Settings.secondaryFillOpacity)
+            return PastryPalette.controlSurface.opacity(UIConstants.Settings.secondaryFillOpacity)
         }
     }
 

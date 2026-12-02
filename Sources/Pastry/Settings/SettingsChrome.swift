@@ -1,22 +1,44 @@
 import SwiftUI
 import AppKit
 
+enum AppAppearance: String, CaseIterable {
+    case automatic, light, dark
+
+    @MainActor
+    func apply() {
+        switch self {
+        case .automatic: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 // MARK: - Design color tokens + shared settings card chrome
 
 /// App-wide color tokens. Prefer these over inline `Color(red:)` literals.
 enum PastryPalette {
     // Settings surface
-    static let settingsGroup = Color(white: 0.965)
-    static let ink = Color(red: 0.122, green: 0.145, blue: 0.161)
-    // 浅色面板文字：标题使用 ink，正文与辅助信息按角色取色。
-    static let bodyText = Color(white: 0.25)
-    static let supportingText = Color(white: 0.42)
-    static let muted = Color(red: 0.31, green: 0.35, blue: 0.38)
+    private static func adaptive(_ light: Color, _ dark: Color) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            NSColor(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
+        })
+    }
+
+    static let settingsPane = adaptive(.white, Color(white: 0.11))
+    static let settingsGroup = adaptive(Color(white: 0.965), Color(white: 0.16))
+    static let controlSurface = adaptive(.white, Color(white: 0.30))
+    static let lightInk = Color(red: 0.122, green: 0.145, blue: 0.161)
+    static let ink = adaptive(lightInk, Color(white: 0.94))
+    static let bodyText = adaptive(Color(white: 0.25), Color(white: 0.84))
+    static let supportingText = adaptive(Color(white: 0.42), Color(white: 0.68))
+    static let muted = adaptive(Color(red: 0.31, green: 0.35, blue: 0.38), Color(white: 0.76))
     static let cream = Color(red: 0.949, green: 0.933, blue: 0.886)
     /// 深色 chrome：设置侧栏 / Overlay·Filter 着色底（原 overlaySurface 并入）
     static let sidebar = Color(red: 0.20, green: 0.23, blue: 0.24)
-    static let cardFill = Color.white.opacity(0.56)
-    static let cardFillSoft = Color.white.opacity(0.42)
+    static let cardFill = adaptive(.white.opacity(0.56), Color(white: 0.16))
+    static let cardFillSoft = adaptive(.white.opacity(0.42), Color(white: 0.18))
+    static let keycapBase = adaptive(cream, Color(white: 0.23))
     static let hairline = ink.opacity(UIConstants.Settings.hairlineOpacity)
 
     // Brand / warm
@@ -38,7 +60,13 @@ enum PastryPalette {
     static let successDeep = Color(red: 0.180, green: 0.498, blue: 0.333)
 
     // Settings controls
-    static let switchOff = Color(red: 0.780, green: 0.765, blue: 0.730)
+    static let selectedSegmentFill = adaptive(.white, .black)
+    static let selectedSegmentText = adaptive(lightInk, .white)
+    static let switchOn = adaptive(warmAccent, Color(white: 0.80))
+    static let switchOnThumb = adaptive(.white, Color(white: 0.18))
+    static let switchOff = adaptive(Color(red: 0.780, green: 0.765, blue: 0.730), Color(white: 0.37))
+    static let dangerText = adaptive(danger, Color(nsColor: .systemRed))
+    static let successText = adaptive(successDeep, Color(nsColor: .systemGreen))
 }
 
 /// Compatibility alias — prefer `PastryPalette` in new code.

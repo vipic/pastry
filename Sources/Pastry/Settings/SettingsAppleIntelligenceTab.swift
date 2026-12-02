@@ -182,7 +182,7 @@ extension SettingsSceneView {
 
     var semanticModelStatusColor: Color {
         semanticSearchStatus.modelAvailability == .available
-            ? PastryPalette.successDeep
+            ? PastryPalette.successText
             : PastryPalette.warmAccent
     }
 

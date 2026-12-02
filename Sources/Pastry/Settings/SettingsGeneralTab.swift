@@ -15,7 +15,7 @@ private struct SegmentTextStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(selected || hovered ? PastryPalette.ink : PastryPalette.muted)
+            .foregroundStyle(selected ? PastryPalette.selectedSegmentText : (hovered ? PastryPalette.ink : PastryPalette.muted))
             .onHover { hovered = $0 }
     }
 }
@@ -30,6 +30,16 @@ extension SettingsSceneView {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: UIConstants.Settings.cardPadding) {
                     settingsSection(title: L10n["settings.general.section_application"]) {
+                        settingsRow(title: L10n["settings.appearance"]) {
+                            segmentedTabs(selection: $appearance, options: AppAppearance.allCases) {
+                                L10n["settings.appearance.\($0.rawValue)"]
+                            }
+                            .accessibilityLabel(L10n["settings.appearance"])
+                            .onChange(of: appearance) { _, value in value.apply() }
+                        }
+
+                        settingsDivider
+
                         settingsRow(title: L10n["lang.label"]) {
                             SettingsDropdown(selection: languageBinding, options: Language.allCases, title: \.label)
                             .accessibilityLabel(L10n["lang.label"])
@@ -220,7 +230,7 @@ extension SettingsSceneView {
                         .font(.system(size: UIConstants.TypeSize.label, weight: .semibold))
                         .padding(.horizontal, UIConstants.Radius.button)
                         .frame(height: UIConstants.Settings.compactControlHeight - 2 * Local.Settings.segmentInset)
-                        .background(selected ? Color.white : .clear,
+                        .background(selected ? PastryPalette.selectedSegmentFill : .clear,
                                     in: RoundedRectangle(cornerRadius: UIConstants.Radius.sm))
                         .contentShape(Rectangle())
                 }

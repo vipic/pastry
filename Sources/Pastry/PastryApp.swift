@@ -48,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let savedAppearance = UserDefaults.standard.string(forKey: UserDefaultsKeys.appearance) ?? ""
+        (AppAppearance(rawValue: savedAppearance) ?? .automatic).apply()
         // 启动主线程看门狗（卡死时自动 dump 堆栈）
         MainThreadWatchdog.shared.start()
         configureApplicationIcon()

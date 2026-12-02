@@ -36,6 +36,8 @@ struct SettingsSceneView: View {
     @ObservedObject var store = StoreManager.shared
     @ObservedObject var semanticSearchStatus = SemanticSearchStatus.shared
 
+    @AppStorage(UserDefaultsKeys.appearance) var appearance: AppAppearance = .automatic
+
     @AppStorage(UserDefaultsKeys.launchAtLogin)
     var launchAtLogin = false
 
@@ -155,7 +157,7 @@ struct SettingsSceneView: View {
                         .padding(.top, Local.Settings.paneInset)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .background(.white, in: RoundedRectangle(cornerRadius: sidebarVisible ? UIConstants.Radius.panel : 0))
+                .background(PastryPalette.settingsPane, in: RoundedRectangle(cornerRadius: sidebarVisible ? UIConstants.Radius.panel : 0))
                 .padding([.vertical, .trailing], sidebarVisible ? Local.Settings.paneInset : 0)
             }
             .onChange(of: sidebarVisible) { _, visible in
@@ -163,7 +165,6 @@ struct SettingsSceneView: View {
             }
             .settingsDropdownLayer()
             .scrollIndicators(.never)
-            .environment(\.colorScheme, .light)
             .background(PastryPalette.settingsGroup)
             .ignoresSafeArea(.container, edges: .top)
             .background(
@@ -245,7 +246,6 @@ struct SettingsSceneView: View {
         }
         .foregroundStyle(PastryPalette.muted)
         .fixedSize()
-        .environment(\.colorScheme, .light)
     }
 
     private func toolbarTabLabel(_ tab: SettingsTab) -> some View {
@@ -405,7 +405,7 @@ struct SettingsSceneView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
-                    .foregroundStyle(danger ? PastryPalette.danger : PastryPalette.bodyText)
+                    .foregroundStyle(danger ? PastryPalette.dangerText : PastryPalette.bodyText)
                 if let help {
                     Text(help)
                         .font(.system(size: UIConstants.TypeSize.label))

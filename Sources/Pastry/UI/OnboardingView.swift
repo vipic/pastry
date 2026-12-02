@@ -90,6 +90,7 @@ struct OnboardingView: View {
         .ignoresSafeArea(.container, edges: .top)
         .background(PastryPalette.cream)
         .foregroundStyle(PastryPalette.ink)
+        .environment(\.colorScheme, .light)
         .accessibilityIdentifier(AccessibilityIdentifiers.Onboarding.root)
         .onReceive(NotificationCenter.default.publisher(for: .onboardingActivationDetected)) { notification in
             guard step == .shortcut,
