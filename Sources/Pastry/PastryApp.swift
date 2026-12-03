@@ -54,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 启动主线程看门狗（卡死时自动 dump 堆栈）
         MainThreadWatchdog.shared.start()
         configureApplicationIcon()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(menuOwnerMayHaveChanged),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
 
         // About / Settings 由 SwiftUI commands 替换默认系统项。
         // 这里仅保留系统菜单中仍需 AppKit 级别重定向的条目。
@@ -99,7 +101,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.applicationIconImage = icon
     }
 
+    @MainActor func applicationDidResignActive(_ notification: Notification) { menuOwnerMayHaveChanged() }
+
+    @MainActor @objc private func menuOwnerMayHaveChanged() {
+        guard foregroundActivity.awaitingHandoff else { return }
+        DispatchQueue.main.async { [weak self] in self?.foregroundActivity.finishHandoffIfReady() }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         diagnosticsLog.info("应用即将退出", event: "app.will_terminate")
         MainThreadWatchdog.shared.stop()
         DeveloperDiagnostics.flush()
@@ -112,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func openSettingsWindow(selectedTab: SettingsSceneView.SettingsTab) {
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if let existing = settingsWindow {
             if existing.isMiniaturized { existing.deminiaturize(nil) }
             existing.makeKeyAndOrderFront(nil)
@@ -145,7 +156,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let delegate = SettingsWindowDelegate { [weak self] in
             self?.settingsWindow = nil
-            self?.foregroundActivity.settingsClosed()
+            self?.foregroundActivity.settingsClosed { [weak self] in
+                guard let self else { return false }
+                return [self.helpWindow, self.updateWindow, self.onboardingWindow].contains { $0?.isVisible == true }
+                    || OverlayPanelManager.shared.isVisible || SmartActionPanelManager.shared.isVisible
+            }
         }
         window.delegate = delegate
         delegate.selfRetain()
@@ -430,31 +445,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 final class ForegroundWindowActivity {
     private var settingsOpen = false
+    private(set) var awaitingHandoff = false
+    private let isActive: @MainActor () -> Bool
+    private let otherAppIsFrontmost: @MainActor () -> Bool
+    private let hide: @MainActor () -> Void
     private let apply: @MainActor (NSApplication.ActivationPolicy) -> Void
     private let deferClose: (@escaping @MainActor () -> Void) -> Void
 
     init(apply: @escaping @MainActor (NSApplication.ActivationPolicy) -> Void = { policy in
         guard NSApp.activationPolicy() != policy else { return }
-        if policy == .accessory, NSApp.isActive, NSApp.keyWindow == nil { NSApp.deactivate() }
         NSApp.setActivationPolicy(policy)
-    }, deferClose: @escaping (@escaping @MainActor () -> Void) -> Void = { action in
-        DispatchQueue.main.async { action() }
-    }) {
+    }, isActive: @escaping @MainActor () -> Bool = { NSApp.isActive },
+       otherAppIsFrontmost: @escaping @MainActor () -> Bool = {
+           guard let app = NSWorkspace.shared.frontmostApplication else { return false }
+           return app.processIdentifier != ProcessInfo.processInfo.processIdentifier
+       }, hide: @escaping @MainActor () -> Void = { NSApp.hide(nil) },
+       deferClose: @escaping (@escaping @MainActor () -> Void) -> Void = { action in
+           DispatchQueue.main.async { action() }
+       }) {
+        self.isActive = isActive
+        self.otherAppIsFrontmost = otherAppIsFrontmost
+        self.hide = hide
         self.apply = apply
         self.deferClose = deferClose
     }
 
     func settingsOpened() {
         settingsOpen = true
+        awaitingHandoff = false
         apply(.regular)
     }
 
-    func settingsClosed() {
+    func settingsClosed(hasVisibleAuxiliary: @escaping @MainActor () -> Bool) {
         settingsOpen = false
         deferClose { [weak self] in
             guard let self, !self.settingsOpen else { return }
-            self.apply(.accessory)
+            if hasVisibleAuxiliary() {
+                self.awaitingHandoff = false
+                self.apply(.accessory)
+                return
+            }
+            self.awaitingHandoff = true
+            if self.isActive() { self.hide() }
+            self.finishHandoffIfReady()
         }
+    }
+
+    func finishHandoffIfReady() {
+        guard awaitingHandoff, !isActive(), otherAppIsFrontmost() else { return }
+        awaitingHandoff = false
+        apply(.accessory)
     }
 }
 

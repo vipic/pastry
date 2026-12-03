@@ -858,6 +858,7 @@ final class OverlayPanelManager: @unchecked Sendable {
 
     @MainActor
     private func showPanel(preservePlacement: Bool = false) {
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         let t0 = CFAbsoluteTimeGetCurrent()
 
         // 若有快捷键触发时刻，预取并计算调用链延迟

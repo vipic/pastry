@@ -118,6 +118,7 @@ final class SmartActionPanelManager: NSObject, NSWindowDelegate {
     static let shared = SmartActionPanelManager()
 
     private var window: NSWindow?
+    var isVisible: Bool { window?.isVisible == true }
 
     func show(for item: ClipboardItem) {
         guard AppleIntelligencePreference.isEnabled else { return }
