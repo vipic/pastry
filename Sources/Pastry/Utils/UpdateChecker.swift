@@ -533,9 +533,15 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
 
         fileURL = tempURL
 
-        return try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
-            session.dataTask(with: url).resume()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.continuation = continuation
+                let request = session.dataTask(with: url)
+                request.resume()
+                if Task.isCancelled { request.cancel() }
+            }
+        } onCancel: {
+            session.getAllTasks { $0.forEach { $0.cancel() } }
         }
     }
 

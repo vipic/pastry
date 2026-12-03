@@ -80,15 +80,8 @@ struct SettingsSceneView: View {
     @FocusState private var searchFocused: Bool
     @State var selectedLanguage: Language
     @State var excludedBundleIDs: [String] = []
-    @State var versionUpdateState: UpdateState = .lastKnown(nil)
     @ObservedObject var hotkeyManager = GlobalHotkeyManager.shared
     @State var rejectedShortcut = false
-    @State var versionReleaseNotes: String?
-    @State var versionReleaseHistory: [UpdateChecker.ReleaseNote] = []
-    @State var versionCurrentVersion: String?
-    @State var versionLatestVersion: String?
-    @State var didAutoCheckVersionInCurrentWindow = false
-    @State var isVersionCheckInFlight = false
     @State var isRecordingShortcut = false
     @State var shortcutPreviewKeyCode: Int?
     @State var shortcutPreviewModifiers = 0
@@ -118,7 +111,7 @@ struct SettingsSceneView: View {
     }
 
     enum SettingsTab: String, CaseIterable, Identifiable {
-        case general, shortcut, security, appleIntelligence, version, about
+        case general, shortcut, security, appleIntelligence, about
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -126,7 +119,6 @@ struct SettingsSceneView: View {
             case .shortcut:     return L10n["settings.tab.shortcut"]
             case .security:     return L10n["settings.tab.security"]
             case .appleIntelligence: return L10n["settings.tab.apple_intelligence"]
-            case .version:      return L10n["settings.tab.version"]
             case .about:        return L10n["settings.tab.about"]
             }
         }
@@ -136,7 +128,6 @@ struct SettingsSceneView: View {
             case .shortcut:     return "command"
             case .security:     return "shield"
             case .appleIntelligence: return "apple.intelligence"
-            case .version:      return "arrow.triangle.2.circlepath"
             case .about:        return "info.circle"
             }
         }
@@ -375,7 +366,6 @@ struct SettingsSceneView: View {
         case .shortcut:     shortcutTab
         case .security:     securityTab
         case .appleIntelligence: appleIntelligenceTab
-        case .version:      versionTab
         case .about:        aboutTab
         }
     }

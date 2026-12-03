@@ -127,7 +127,7 @@ final class MenuBarManager: NSObject {
     @objc private func checkUpdatesAction() {
         OverlayPanelManager.shared.hide()
         DispatchQueue.main.async {
-            AppDelegate.shared?.openSettingsWindow(selectedTab: .version)
+            AppDelegate.shared?.checkForUpdates()
         }
     }
 

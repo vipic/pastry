@@ -332,14 +332,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !message.isEmpty else { return }
 
         try? FileManager.default.removeItem(at: url)
-        showUpdateErrorWindow(message: message)
+        presentUpdateWindow(error: message)
     }
 
     @MainActor
-    private func showUpdateErrorWindow(message: String) {
-        if let existing = updateWindow, existing.isVisible {
-            existing.close()
+    func checkForUpdates() {
+        presentUpdateWindow(error: nil)
+    }
+
+    @MainActor
+    private func presentUpdateWindow(error: String?) {
+        if let existing = updateWindow {
+            if existing.isMiniaturized { existing.deminiaturize(nil) }
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
         }
+        let session = UpdateSession(error: error)
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 280),
@@ -352,21 +361,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.titlebarSeparatorStyle = .none
         window.center()
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: UpdateView(
-            state: .error(message),
-            releaseNotes: nil,
-            currentVersion: nil,
-            latestVersion: nil,
-            onCancel: { [weak window] in
-                window?.close()
-            }
-        ))
+        window.contentView = NSHostingView(rootView: UpdateSessionView(session: session) { [weak window] in window?.close() })
 
-        let delegate = SettingsWindowDelegate { [weak self] in self?.updateWindow = nil }
+        let delegate = SettingsWindowDelegate { [weak self] in
+            session.cancel()
+            self?.updateWindow = nil
+        }
         window.delegate = delegate
         delegate.selfRetain()
         updateWindow = window
-        ForegroundWindowActivity.shared.open(window)
+        if error == nil { session.check() }
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -548,7 +552,7 @@ struct PastryApp: App {
                 }
 
                 Button(L10n["menu.check_updates"]) {
-                    appDelegate.openSettingsWindow(selectedTab: .version)
+                    appDelegate.checkForUpdates()
                 }
             }
 

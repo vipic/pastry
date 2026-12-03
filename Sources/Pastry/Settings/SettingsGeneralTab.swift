@@ -89,6 +89,13 @@ extension SettingsSceneView {
                                 .accessibilityIdentifier(AccessibilityIdentifiers.Settings.soundToggle)
                         }
 
+                        settingsDivider
+
+                        settingsRow(title: L10n["settings.general.check_updates"]) {
+                            Button(L10n["settings.general.check_now"]) { AppDelegate.shared?.checkForUpdates() }
+                                .buttonStyle(SettingsPillButtonStyle(kind: .secondary))
+                        }
+
                     }
                     .frame(maxWidth: .infinity, alignment: .top)
 

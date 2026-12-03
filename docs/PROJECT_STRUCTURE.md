@@ -55,7 +55,6 @@ Pastry/
 │       │   ├── SettingsAppleIntelligenceTab.swift # 苹果智能总开关、全局模型状态与语义索引
 │       │   ├── SettingsShortcutTab.swift     # 全局快捷键录制和清除
 │       │   ├── SettingsSecurityTab.swift     # 网络、诊断、授权和排除应用
-│       │   ├── SettingsVersionTab.swift      # 版本状态、版本说明和更新操作
 │       │   ├── SettingsAboutTab.swift        # 作者、版权、源码和许可
 │       │   ├── SettingsChrome.swift          # PastryPalette 和设置卡片外观
 │       │   └── SettingsControls.swift        # 设置页复用按钮、开关和行布局
@@ -93,6 +92,7 @@ Pastry/
 │       │   ├── AccessibilityPermissionRowModel.swift # 授权状态展示模型
 │       │   ├── AppIconImageView.swift        # 应用图标 SwiftUI 组件
 │       │   ├── AboutView.swift               # 独立帮助窗口内容
+│       │   ├── UpdateSession.swift           # 手动检查、确认和关窗取消
 │       │   ├── UpdateView.swift              # 独立更新窗口
 │       │   └── UIConstants.swift             # 尺寸、圆角、字号和动效 token
 │       │

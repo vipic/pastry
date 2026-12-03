@@ -1,0 +1,69 @@
+import SwiftUI
+
+/// 一次窗口会话。检查只展示结果；只有显式确认才允许下载和安装。
+@MainActor
+final class UpdateSession: ObservableObject {
+    @Published private(set) var state: UpdateState
+    private(set) var result: UpdateChecker.UpdateResult?
+    private var task: Task<Void, Never>?
+
+    init(error: String?) {
+        state = error.map(UpdateState.error) ?? .checking
+    }
+
+    func check() {
+        guard task == nil else { return }
+        result = nil
+        state = .checking
+        task = Task {
+            let outcome = await UpdateChecker.shared.checkOutcome(force: true, allowDevBuild: true)
+            guard !Task.isCancelled else { return }
+            switch outcome {
+            case .updateAvailable(let available):
+                result = available
+                state = .updateAvailable(result: available)
+            case .upToDate:
+                state = .upToDate(version: AppVersion.displayCurrent, build: AppVersion.displayBuild,
+                                  lastCheckDate: UpdateChecker.shared.lastCheckDate, lastReleaseNotes: nil)
+            case .skipped: state = .lastKnown(UpdateChecker.lastKnownVersion())
+            case .failed(let failure): state = .error(failure.hint)
+            }
+            task = nil
+        }
+    }
+
+    func install() {
+        guard task == nil, case .updateAvailable(let result) = state else { return }
+        state = .downloading(progress: 0)
+        task = Task { [self] in
+            defer { task = nil }
+            do {
+                let file = try await UpdateChecker.shared.downloadBinary(from: result.downloadURL, expectedSize: result.downloadSize) { [weak self] progress in
+                    Task { @MainActor [weak self] in
+                        guard let self, case .downloading(let previous) = self.state, progress > previous else { return }
+                        self.state = .downloading(progress: progress)
+                    }
+                }
+                defer { try? FileManager.default.removeItem(at: file) }
+                try Task.checkCancellation()
+                state = .installing
+                try UpdateChecker.shared.applyUpdate(dmgAt: file, expectedVersion: result.latestVersion)
+            } catch {
+                if !Task.isCancelled { state = .error(error.localizedDescription) }
+            }
+        }
+    }
+
+    func cancel() { task?.cancel() }
+}
+
+struct UpdateSessionView: View {
+    @ObservedObject var session: UpdateSession
+    let close: () -> Void
+
+    var body: some View {
+        UpdateView(state: session.state, releaseNotes: session.result?.releaseNotes,
+                   currentVersion: session.result?.currentVersion, latestVersion: session.result?.latestVersion,
+                   onUpdate: session.install, onCancel: close)
+    }
+}

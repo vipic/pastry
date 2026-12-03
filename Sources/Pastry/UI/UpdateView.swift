@@ -3,7 +3,6 @@ import SwiftUI
 // MARK: - File-local layout (not shared design tokens)
 private enum Local {
     enum Control {
-        static let bulletSize: CGFloat = 6
         static let statusDotSize: CGFloat = 8
     }
     enum Update {
@@ -13,6 +12,7 @@ private enum Local {
         static let sectionPadding: CGFloat = 14
         static let statusIconSize: CGFloat = 18
         static let windowWidth: CGFloat = 420
+        static let notesHeight: CGFloat = 140
     }
 }
 
@@ -66,8 +66,8 @@ struct UpdateView: View {
             }
 
             // 更新日志
-            if let notes = releaseNotes, !notes.isEmpty {
-                changelogSection(notes)
+            if case .updateAvailable = state {
+                changelogSection(releaseNotes ?? "")
                     .padding(.bottom, 24)
             }
 
@@ -194,38 +194,22 @@ struct UpdateView: View {
     // MARK: - 更新日志
 
     private func changelogSection(_ notes: String) -> some View {
-        let items = parseChangelog(notes)
-
-        return Group {
-            if !items.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n["update.whats_new"])
-                        .font(.system(size: UIConstants.TypeSize.label, weight: .semibold))
-                        .foregroundColor(.secondary)
-                        .textCase(.uppercase)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(items, id: \.self) { item in
-                            HStack(alignment: .top, spacing: 10) {
-                                Circle()
-                                    .fill(updateAccent)
-                                    .frame(width: Local.Control.bulletSize, height: Local.Control.bulletSize)
-                                    .padding(.top, 5)
-                                Text(item)
-                                    .font(.system(size: UIConstants.TypeSize.body))
-                                    .lineSpacing(2)
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Local.Update.sectionPadding)
-                .background(
-                    RoundedRectangle(cornerRadius: UIConstants.Radius.card)
-                        .fill(Color.primary.opacity(UIConstants.OnLight.fillSoft))
-                )
+        let content = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(L10n["update.whats_new"])
+                .font(.system(size: UIConstants.TypeSize.label, weight: .semibold))
+                .foregroundColor(.secondary)
+            ScrollView {
+                Text(verbatim: content.isEmpty ? L10n["settings.version.no_release_notes"] : content)
+                    .font(.system(size: UIConstants.TypeSize.body))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(height: Local.Update.notesHeight)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Local.Update.sectionPadding)
+        .background(Color.primary.opacity(UIConstants.OnLight.fillSoft), in: RoundedRectangle(cornerRadius: UIConstants.Radius.card))
     }
 
     // MARK: - 按钮行
@@ -270,33 +254,12 @@ struct UpdateView: View {
 
         case .error:
             HStack {
+                Link(L10n["update.manual_download"], destination: URL(string: "https://github.com/vipic/pastry/releases/latest")!)
                 Spacer()
                 Button(L10n["update.ok"]) { onCancel?() }
                     .buttonStyle(SecondaryButtonStyle())
             }
         }
-    }
-
-    // MARK: - 解析更新日志
-
-    /// 将 GitHub Release body 解析为要点列表
-    private func parseChangelog(_ body: String) -> [String] {
-        let lines = body
-            .split(separator: "\n", omittingEmptySubsequences: true)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { $0.hasPrefix("-") || $0.hasPrefix("*") }
-            .map { line -> String in
-                var s = line
-                // 去掉前缀 "- " / "* "
-                if let idx = s.firstIndex(where: { $0 != "-" && $0 != "*" && $0 != " " }) {
-                    s = String(s[idx...])
-                }
-                return s.trimmingCharacters(in: .whitespaces)
-            }
-            .filter { !$0.isEmpty }
-
-        // 至少 1 条就显示
-        return lines.count >= 1 ? lines : []
     }
 
     // MARK: - 进度条
