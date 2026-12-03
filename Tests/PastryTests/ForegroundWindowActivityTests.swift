@@ -3,18 +3,18 @@ import XCTest
 @testable import Pastry
 
 final class ForegroundWindowActivityTests: XCTestCase {
-    @MainActor func testClosingOlderWindowDoesNotRestoreAccessoryUntilLastWindowCloses() {
-        let activity = ForegroundWindowActivity()
-        let settings = NSObject()
-        let help = NSObject()
-        activity.register(settings, currentPolicy: .accessory)
-        activity.register(help, currentPolicy: .regular)
-
-        XCTAssertEqual(activity.unregister(settings), .regular)
-        XCTAssertNil(activity.unregister(settings))
-        XCTAssertEqual(activity.unregister(help), .accessory)
-
-        activity.register(settings, currentPolicy: .regular)
-        XCTAssertEqual(activity.unregister(settings), .regular)
+    @MainActor func testDeferredCloseDoesNotDemoteReopenedSettings() {
+        var applied: [NSApplication.ActivationPolicy] = []
+        var pending: (@MainActor () -> Void)?
+        let activity = ForegroundWindowActivity(apply: { applied.append($0) }, deferClose: { pending = $0 })
+        activity.settingsOpened()
+        activity.settingsClosed()
+        XCTAssertEqual(applied, [.regular])
+        activity.settingsOpened()
+        pending?()
+        XCTAssertFalse(applied.contains(.accessory))
+        activity.settingsClosed()
+        pending?()
+        XCTAssertEqual(applied.last, .accessory)
     }
 }

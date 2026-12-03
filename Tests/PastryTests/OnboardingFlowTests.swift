@@ -129,11 +129,11 @@ final class OnboardingFlowTests: XCTestCase {
         var isApplicationActive = true
         var openCount = 0
 
-        handoff.restorePolicyAndOpen(
-            savedPolicy: .accessory,
+        handoff.openAfterHandoff(
+            keepApplicationActive: false,
             notificationCenter: notificationCenter,
             isApplicationActive: { isApplicationActive },
-            restorePolicy: {},
+            relinquishFocus: {},
             openOverlay: { openCount += 1 }
         )
 
@@ -149,31 +149,31 @@ final class OnboardingFlowTests: XCTestCase {
     @MainActor
     func testOverlayHandoffOpensImmediatelyWhenApplicationIsAlreadyInactive() {
         let handoff = OnboardingOverlayHandoff()
-        var didRestorePolicy = false
+        var didRelinquishFocus = false
         var openCount = 0
 
-        handoff.restorePolicyAndOpen(
-            savedPolicy: .accessory,
+        handoff.openAfterHandoff(
+            keepApplicationActive: false,
             notificationCenter: NotificationCenter(),
             isApplicationActive: { false },
-            restorePolicy: { didRestorePolicy = true },
+            relinquishFocus: { didRelinquishFocus = true },
             openOverlay: { openCount += 1 }
         )
 
-        XCTAssertTrue(didRestorePolicy)
+        XCTAssertTrue(didRelinquishFocus)
         XCTAssertEqual(openCount, 1)
     }
 
     @MainActor
-    func testOverlayHandoffDoesNotWaitWhenRestoringRegularPolicy() {
+    func testOverlayHandoffDoesNotDeactivateOpenSettings() {
         let handoff = OnboardingOverlayHandoff()
         var openCount = 0
 
-        handoff.restorePolicyAndOpen(
-            savedPolicy: .regular,
+        handoff.openAfterHandoff(
+            keepApplicationActive: true,
             notificationCenter: NotificationCenter(),
             isApplicationActive: { true },
-            restorePolicy: {},
+            relinquishFocus: { XCTFail("设置仍打开时不应让出应用焦点") },
             openOverlay: { openCount += 1 }
         )
 

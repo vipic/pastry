@@ -195,7 +195,6 @@ final class SmartActionPanelManager: NSObject, NSWindowDelegate {
         window.contentView = contentView
         window.delegate = self
         self.window = window
-        ForegroundWindowActivity.shared.open(window)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         DeveloperDiagnostics.record(DiagnosticsEvent.smartActionOpen)
@@ -211,10 +210,6 @@ final class SmartActionPanelManager: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window = nil
-        if let closing = notification.object as? NSWindow,
-           let policy = ForegroundWindowActivity.shared.unregister(closing), NSApp.activationPolicy() != policy {
-            NSApp.setActivationPolicy(policy)
-        }
     }
 }
 

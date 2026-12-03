@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     nonisolated(unsafe) static private(set) weak var shared: AppDelegate?
 
     private var settingsWindow: NSWindow?
+    @MainActor private lazy var foregroundActivity = ForegroundWindowActivity()
     private var helpWindow: NSWindow?
     private var updateWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -142,14 +143,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: SettingsSceneView(initialTab: selectedTab))
 
-        let delegate = SettingsWindowDelegate { [weak self] in self?.settingsWindow = nil }
+        let delegate = SettingsWindowDelegate { [weak self] in
+            self?.settingsWindow = nil
+            self?.foregroundActivity.settingsClosed()
+        }
         window.delegate = delegate
         delegate.selfRetain()
         settingsWindow = window
-        // 设置窗口可直接获得键盘焦点，无需切换应用身份并重建系统菜单栏。
+        foregroundActivity.settingsOpened()
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @MainActor
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard let settingsWindow else { return false }
+        if settingsWindow.isMiniaturized { settingsWindow.deminiaturize(nil) }
+        settingsWindow.makeKeyAndOrderFront(nil)
+        return false
     }
 
     @MainActor
@@ -211,17 +223,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.onboardingWindow = nil
             self?.onboardingStep = nil
             self?.stopOnboardingShortcutMonitor()
-        } restorePolicy: { [weak self] savedPolicy in
-            if let self {
-                self.restorePolicyAfterOnboarding(savedPolicy)
-            } else {
-                NSApp.setActivationPolicy(savedPolicy)
-            }
+            self?.openOverlayAfterOnboardingIfNeeded()
         }
         window.delegate = delegate
         delegate.selfRetain()
         onboardingWindow = window
-        ForegroundWindowActivity.shared.open(window)
         startOnboardingShortcutMonitor()
 
         window.makeKeyAndOrderFront(nil)
@@ -229,19 +235,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    private func restorePolicyAfterOnboarding(_ savedPolicy: NSApplication.ActivationPolicy) {
-        guard shouldOpenOverlayAfterOnboarding else {
-            NSApp.setActivationPolicy(savedPolicy)
-            return
-        }
+    private func openOverlayAfterOnboardingIfNeeded() {
+        guard shouldOpenOverlayAfterOnboarding else { return }
 
         shouldOpenOverlayAfterOnboarding = false
         let handoff = OnboardingOverlayHandoff()
         onboardingOverlayHandoff = handoff
-        handoff.restorePolicyAndOpen(
-            savedPolicy: savedPolicy,
+        handoff.openAfterHandoff(
+            keepApplicationActive: settingsWindow != nil,
             isApplicationActive: { NSApp.isActive },
-            restorePolicy: { NSApp.setActivationPolicy(savedPolicy) },
+            relinquishFocus: { if NSApp.isActive { NSApp.deactivate() } },
             openOverlay: { [weak self] in
                 DispatchQueue.main.async {
                     NSApp.activate(ignoringOtherApps: true)
@@ -313,7 +316,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.delegate = delegate
         delegate.selfRetain()
         helpWindow = window
-        ForegroundWindowActivity.shared.open(window)
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -424,57 +426,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-// 普通窗口共享激活策略；非激活浮层不登记，最小化不视为关闭。
+// 仅设置窗口拥有 Dock / ⌘Tab 身份；失焦和最小化都不是关闭。
 @MainActor
 final class ForegroundWindowActivity {
-    static let shared = ForegroundWindowActivity()
-    private var windows: Set<ObjectIdentifier> = []
-    private var originalPolicy: NSApplication.ActivationPolicy?
+    private var settingsOpen = false
+    private let apply: @MainActor (NSApplication.ActivationPolicy) -> Void
+    private let deferClose: (@escaping @MainActor () -> Void) -> Void
 
-    func register(_ identity: AnyObject, currentPolicy: NSApplication.ActivationPolicy) {
-        if windows.isEmpty { originalPolicy = currentPolicy }
-        windows.insert(ObjectIdentifier(identity))
+    init(apply: @escaping @MainActor (NSApplication.ActivationPolicy) -> Void = { policy in
+        guard NSApp.activationPolicy() != policy else { return }
+        if policy == .accessory, NSApp.isActive, NSApp.keyWindow == nil { NSApp.deactivate() }
+        NSApp.setActivationPolicy(policy)
+    }, deferClose: @escaping (@escaping @MainActor () -> Void) -> Void = { action in
+        DispatchQueue.main.async { action() }
+    }) {
+        self.apply = apply
+        self.deferClose = deferClose
     }
 
-    func unregister(_ identity: AnyObject) -> NSApplication.ActivationPolicy? {
-        guard windows.remove(ObjectIdentifier(identity)) != nil else { return nil }
-        guard windows.isEmpty else { return .regular }
-        defer { originalPolicy = nil }
-        return originalPolicy
+    func settingsOpened() {
+        settingsOpen = true
+        apply(.regular)
     }
 
-    func open(_ window: NSWindow) {
-        register(window, currentPolicy: NSApp.activationPolicy())
-        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+    func settingsClosed() {
+        settingsOpen = false
+        deferClose { [weak self] in
+            guard let self, !self.settingsOpen else { return }
+            self.apply(.accessory)
+        }
     }
 }
 
 @MainActor
 private final class SettingsWindowDelegate: NSObject, NSWindowDelegate {
     private let onClose: () -> Void
-    private let restorePolicy: ((NSApplication.ActivationPolicy) -> Void)?
     private var selfReference: SettingsWindowDelegate?
 
-    init(
-        onClose: @escaping () -> Void,
-        restorePolicy: ((NSApplication.ActivationPolicy) -> Void)? = nil
-    ) {
-        self.onClose = onClose
-        self.restorePolicy = restorePolicy
-    }
+    init(onClose: @escaping () -> Void) { self.onClose = onClose }
 
     func selfRetain() { selfReference = self }
 
     func windowWillClose(_ notification: Notification) {
         defer { selfReference = nil }
         onClose()
-        guard let window = notification.object as? NSWindow,
-              let policy = ForegroundWindowActivity.shared.unregister(window) else { return }
-        if let restorePolicy {
-            restorePolicy(policy)
-        } else if NSApp.activationPolicy() != policy {
-            NSApp.setActivationPolicy(policy)
-        }
     }
 }
 

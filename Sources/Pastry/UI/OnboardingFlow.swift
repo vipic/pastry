@@ -7,17 +7,16 @@ final class OnboardingOverlayHandoff {
     private var notificationCenter: NotificationCenter?
     private var openOverlay: (() -> Void)?
 
-    func restorePolicyAndOpen(
-        savedPolicy: NSApplication.ActivationPolicy,
+    func openAfterHandoff(
+        keepApplicationActive: Bool,
         notificationCenter: NotificationCenter = .default,
         isApplicationActive: @escaping () -> Bool,
-        restorePolicy: () -> Void,
+        relinquishFocus: () -> Void,
         openOverlay: @escaping () -> Void
     ) {
         cancel()
 
-        guard savedPolicy != .regular else {
-            restorePolicy()
+        if keepApplicationActive {
             openOverlay()
             return
         }
@@ -34,7 +33,7 @@ final class OnboardingOverlayHandoff {
             }
         }
 
-        restorePolicy()
+        relinquishFocus()
         if !isApplicationActive() {
             finish()
         }
