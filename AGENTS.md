@@ -24,7 +24,7 @@ macOS 26+ 剪贴板管理器；SwiftPM + SwiftUI，SQLite 兼容引擎随仓库�
 - 新增数据库公开方法保持完整加锁边界；旧库迁移必须保留失败恢复路径。
 - 诊断日志不得写入剪贴板正文、搜索词、完整 URL 或密钥，具体边界见[诊断说明](docs/DIAGNOSTICS.md)。
 
-<!-- workspace-policy:start hash=455b68d68455 -->
+<!-- workspace-policy:start hash=82837880f4f4 -->
 ## 跨项目统一规则
 
 以下区块由私有 `workspace-meta` 生成；项目专属规则请写在区块外。
@@ -76,7 +76,7 @@ macOS 26+ 剪贴板管理器；SwiftPM + SwiftUI，SQLite 兼容引擎随仓库�
 
 ### macOS 发布
 
-- [SWIFT-003] 新增 shell 脚本纳入 `lint:scripts`；发布继续使用既有 release.sh、DMG 和 GitHub Release 流程。
+- [SWIFT-003] 正式发布以 `version:current` 查询当前版本，`version:next` 按提交计算下一 SemVer；`release` 只构建并验收签名 DMG，`publish` 才发布 GitHub Release。标签、制品与 App 版本必须一致；保留既有 bundle ID 与签名身份。新增 shell 脚本纳入 `lint:scripts`。
 - [SWIFT-004] 正式发布必须验收最终 DMG：挂载后复制 App 到隔离临时目录，校验 bundle id、版本、关键资源与非 ad-hoc 签名，并完成真实启动冒烟；任一步失败都停止发布。
 - [SWIFT-005] 发布说明从上一个正式标签到目标提交生成，保留逐条用户可见变更；release、tag 与同版本制品不得静默覆盖。
 
@@ -85,4 +85,9 @@ macOS 26+ 剪贴板管理器；SwiftPM + SwiftUI，SQLite 兼容引擎随仓库�
 - [SWIFT-006] 安装应用内更新前必须校验目标 bundle id、预期版本和代码签名 designated requirement，不得只比较证书名称或 Team ID。
 - [SWIFT-007] 替换现有 App 前先备份旧版本；复制失败或安装后版本不符时恢复旧 App，并保留诊断日志和用户可见错误。
 - [SWIFT-008] 更新 helper 的日志和用户可见错误写入应用专属数据目录，不使用固定的世界可写临时路径；展示错误前限制读取大小，且不得包含凭据或用户内容。
+
+### 原生设置
+
+- [UI-001] 原生设置按窗口职责布局；有长正文时保持当前页标题可见。自绘控件保留键盘与辅助功能语义，区分悬停和选中；收展动画遵循减少动态效果。
+- [UI-002] 若提供自动外观，从强制明暗切回自动应立即恢复跟随系统，不依赖关窗重开。设置窗口沿用项目既定的 Dock、焦点和关闭行为，不为统一视觉改变激活策略。
 <!-- workspace-policy:end -->
