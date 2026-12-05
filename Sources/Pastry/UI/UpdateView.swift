@@ -6,9 +6,8 @@ private enum Local {
         static let statusDotSize: CGFloat = 8
     }
     enum Update {
-        static let bottomPadding: CGFloat = 28
-        static let horizontalPadding: CGFloat = 40
-        static let iconTopPadding: CGFloat = 30
+        static let verticalPadding: CGFloat = 20
+        static let horizontalPadding: CGFloat = 24
         static let sectionPadding: CGFloat = 14
         static let statusIconSize: CGFloat = 18
         static let windowWidth: CGFloat = 420
@@ -45,7 +44,7 @@ struct UpdateView: View {
         VStack(spacing: 0) {
             // App 图标
             AppIconImageView(size: 72)
-                .padding(.top, Local.Update.iconTopPadding)
+                .padding(.top, Local.Update.verticalPadding)
                 .padding(.bottom, Local.Update.sectionPadding)
 
             // 标题行（状态文字 + 指示器）
@@ -75,7 +74,7 @@ struct UpdateView: View {
             buttonRow
         }
         .padding(.horizontal, Local.Update.horizontalPadding)
-        .padding(.bottom, Local.Update.bottomPadding)
+        .padding(.bottom, Local.Update.verticalPadding)
         .frame(width: Local.Update.windowWidth)
         .fixedSize(horizontal: false, vertical: true)
         .id(language)
@@ -305,8 +304,8 @@ struct PastryPrimaryButtonStyle: ButtonStyle {
             .font(.system(size: fontSize, weight: fontWeight))
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            .background(PastryPalette.warmAccent)
-            .foregroundColor(PastryPalette.warmInk)
+            .background(PastryPalette.primaryActionFill)
+            .foregroundStyle(.white)
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
             .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.97 : 1))
             .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.instant), value: configuration.isPressed)
