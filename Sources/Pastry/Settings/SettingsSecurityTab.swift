@@ -14,9 +14,9 @@ extension SettingsSceneView {
     var securityTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                securityPermissionCard
-
                 settingsSection(title: L10n["settings.security.privacy"]) {
+                    accessibilityPermissionRow
+                    settingsDivider
                     settingsRow(
                         title: L10n["settings.link_preview_network"],
                         help: L10n["settings.link_preview_network_hint"]
@@ -72,47 +72,6 @@ extension SettingsSceneView {
         .onAppear {
             excludedBundleIDs = UserDefaults.standard.stringArray(forKey: UserDefaultsKeys.excludedBundleIDs) ?? []
         }
-    }
-
-    var securityPermissionCard: some View {
-        let model = AccessibilityPermissionRowModel.resolve(isTrusted: accessibilityTrusted)
-        let badgeFill = accessibilityTrusted
-            ? PastryPalette.successDeep
-            : PastryPalette.warmAccent
-
-        return HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: UIConstants.Radius.card, style: .continuous)
-                    .fill(badgeFill)
-                Image(systemName: accessibilityTrusted ? "checkmark" : "exclamationmark")
-                    .font(.system(size: UIConstants.TypeSize.title2, weight: .heavy))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: UIConstants.Badge.statusSize, height: UIConstants.Badge.statusSize)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(model.title)
-                    .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
-                    .foregroundStyle(SettingsPalette.ink)
-                Text(model.subtitle)
-                    .font(.system(size: UIConstants.TypeSize.label))
-                    .foregroundStyle(PastryPalette.supportingText)
-            }
-
-            Spacer()
-
-            Button(L10n["settings.accessibility_grant_btn"]) {
-                openAccessibilitySettings()
-            }
-            .buttonStyle(SettingsPillButtonStyle(kind: .secondary))
-            .accessibilityRepresentation {
-                Button(L10n["settings.accessibility_grant_btn"], action: openAccessibilitySettings)
-                    .accessibilityIdentifier(AccessibilityIdentifiers.Settings.accessibilityGrantButton)
-            }
-        }
-        .padding(UIConstants.Settings.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsCardChrome()
     }
 
     var excludedAppsSectionTitle: String {
@@ -190,25 +149,22 @@ extension SettingsSceneView {
     // MARK: - 辅助
 
     var accessibilityPermissionRow: some View {
-        let model = AccessibilityPermissionRowModel.resolve(isTrusted: accessibilityTrusted)
-        return HStack {
-            Image(systemName: model.iconName)
-                .foregroundColor(model.iconColor).font(.title3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.title).font(.body)
-                Text(model.subtitle)
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            Spacer()
-            if model.showsGrantButton {
-                Button(L10n["settings.accessibility_grant_btn"]) {
-                    openAccessibilitySettings()
-                }
-                .buttonStyle(SettingsPillButtonStyle(kind: .secondary))
-                .accessibilityIdentifier(AccessibilityIdentifiers.Settings.accessibilityGrantButton)
+        settingsRow(
+            title: L10n["settings.accessibility_section"],
+            help: L10n["settings.accessibility_hint"]
+        ) {
+            if accessibilityTrusted {
+                Label(L10n["settings.accessibility_granted"], systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(PastryPalette.successDeep)
+            } else {
+                Button(L10n["settings.accessibility_allow"], action: openAccessibilitySettings)
+                    .buttonStyle(SettingsPillButtonStyle(kind: .secondary))
+                    .accessibilityRepresentation {
+                        Button(L10n["settings.accessibility_allow"], action: openAccessibilitySettings)
+                            .accessibilityIdentifier(AccessibilityIdentifiers.Settings.accessibilityGrantButton)
+                    }
             }
         }
-        .padding(.vertical, 4)
         .accessibilityIdentifier(AccessibilityIdentifiers.Settings.accessibilityRow)
     }
 
