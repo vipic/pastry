@@ -299,7 +299,7 @@ struct SettingsSwitchBody: View {
         ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule(style: .continuous)
                 .fill(trackFill)
-                .overlay(Capsule().fill(hovered && isEnabled ? PastryPalette.hairline : .clear))
+                .overlay(Capsule().fill(hovered && isEnabled ? trackHoverFill : .clear))
                 .overlay(
                     Capsule(style: .continuous)
                         .stroke(trackStroke, lineWidth: UIConstants.Stroke.hairline)
@@ -332,6 +332,11 @@ struct SettingsSwitchBody: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+
+    private var trackHoverFill: Color {
+        guard colorScheme == .dark else { return PastryPalette.hairline }
+        return isOn ? PastryPalette.ink : PastryPalette.supportingText
+    }
 
     private var trackStroke: Color {
         isOn && colorScheme == .light
