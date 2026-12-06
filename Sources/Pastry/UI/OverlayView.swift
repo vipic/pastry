@@ -899,7 +899,7 @@ struct OverlayView: View {
     private var searchControlContent: some View {
         HStack(spacing: showSearch ? 6 : 0) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: showSearch ? UIConstants.TypeSize.callout : UIConstants.TypeSize.body, weight: .semibold))
+                .font(.system(size: UIConstants.TypeSize.callout, weight: .semibold))
                 .foregroundColor(showSearch ? .white.opacity(UIConstants.OnDark.textTertiary) : toolbarForeground(isActive: false, isHovered: hoverSearch))
                 .frame(width: showSearch ? UIConstants.Control.microIconSize : searchControlHeight, height: searchControlHeight)
 
@@ -1167,7 +1167,7 @@ struct OverlayView: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "line.3.horizontal.decrease")
-                    .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
+                    .font(.system(size: UIConstants.TypeSize.callout, weight: .semibold))
                     .foregroundColor(toolbarForeground(isActive: showFilterPopover || hasActiveTimeOrTypeFilter, isHovered: hoverFilter))
                     .frame(width: Local.Overlay.toolbarButtonSize, height: Local.Overlay.toolbarButtonSize)
 
@@ -1380,7 +1380,7 @@ struct OverlayView: View {
             isTrayPinned = OverlayPanelManager.shared.togglePinned()
         } label: {
             Image(systemName: isTrayPinned ? "pin.fill" : "pin")
-                .font(.system(size: UIConstants.TypeSize.title, weight: .semibold))
+                .font(.system(size: UIConstants.TypeSize.callout, weight: .semibold))
                 .foregroundColor(toolbarForeground(isActive: isTrayPinned, isHovered: hoverPin))
                 .frame(width: Local.Overlay.toolbarButtonSize, height: Local.Overlay.toolbarButtonSize)
                 .background(toolbarButtonBackground(isActive: isTrayPinned, isHovered: hoverPin))
@@ -1397,7 +1397,7 @@ struct OverlayView: View {
             openSettingsFromOverlay()
         } label: {
             Image(systemName: "gearshape")
-                .font(.system(size: UIConstants.TypeSize.title, weight: .semibold))
+                .font(.system(size: UIConstants.TypeSize.callout, weight: .semibold))
                 .foregroundColor(toolbarForeground(isActive: false, isHovered: hoverGear))
                 .frame(width: Local.Overlay.toolbarButtonSize, height: Local.Overlay.toolbarButtonSize)
                 .background(toolbarButtonBackground(isActive: false, isHovered: hoverGear))
@@ -1465,7 +1465,7 @@ struct OverlayView: View {
         let isHovered = hoverMultiAction == action
         return Button(action: perform) {
             Image(systemName: icon)
-                .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
+                .font(.system(size: UIConstants.TypeSize.callout, weight: .semibold))
                 .foregroundColor(toolbarForeground(isActive: false, isHovered: isHovered))
                 .frame(width: Local.Overlay.toolbarButtonSize, height: Local.Overlay.toolbarButtonSize)
                 .background(toolbarButtonBackground(isActive: false, isHovered: isHovered))
@@ -1520,7 +1520,7 @@ struct OverlayView: View {
             let isHover = hoverTab == tab
             HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: UIConstants.TypeSize.body, weight: .semibold))
+                    .font(.system(size: UIConstants.TypeSize.callout, weight: .semibold))
                     .frame(
                         width: showsLabel
                             ? UIConstants.TypeSize.body + 2
