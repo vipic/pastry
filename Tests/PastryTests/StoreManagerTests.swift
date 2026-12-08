@@ -454,10 +454,19 @@ final class StoreManagerTests: XCTestCase {
         XCTAssertFalse(store.hasActiveFilters)
     }
 
-    func testHasActiveFiltersWhenSearchSet() {
-        store = makeStoreWithItems([("A", .text, nil, false, 0)])
-        store.searchQuery = "A"
-        XCTAssertTrue(store.hasActiveFilters)
+    func testEachFilterIndependentlyActivatesFiltering() {
+        let changes: [(String, (StoreManager) -> Void)] = [
+            ("search", { $0.searchQuery = "A" }), ("type", { $0.typeFilter = .image }),
+            ("pin", { $0.pinTab = .pinned }), ("app", { $0.appFilter = "Safari" }),
+            ("time", { $0.timeFilter = .today }), ("url", { $0.urlFilter = true }),
+            ("handoff", { $0.handoffFilter = true }), ("note", { $0.noteFilter = .withNote }),
+        ]
+        for (name, change) in changes {
+            store = makeStoreWithItems([("A", .text, nil, false, 0)])
+            XCTAssertFalse(store.hasActiveFilters, name)
+            change(store)
+            XCTAssertTrue(store.hasActiveFilters, name)
+        }
     }
 
     /// 无结果搜索清空后，应立刻恢复列表，不能等防抖（否则会闪「无历史」空状态）。
@@ -482,48 +491,6 @@ final class StoreManagerTests: XCTestCase {
                 handoffFilter: store.handoffFilter
             )
         )
-    }
-
-    func testHasActiveFiltersWhenTypeSet() {
-        store = makeStoreWithItems([("A", .text, nil, false, 0)])
-        store.typeFilter = .image
-        XCTAssertTrue(store.hasActiveFilters)
-    }
-
-    func testHasActiveFiltersWhenPinTabPinned() {
-        store = makeStoreWithItems([("A", .text, nil, false, 0)])
-        store.pinTab = .pinned
-        XCTAssertTrue(store.hasActiveFilters)
-    }
-
-    func testHasActiveFiltersWhenAppSet() {
-        store = makeStoreWithItems([("A", .text, nil, false, 0)])
-        store.appFilter = "Safari"
-        XCTAssertTrue(store.hasActiveFilters)
-    }
-
-    func testHasActiveFiltersWhenTimeSet() {
-        store = makeStoreWithItems([("A", .text, nil, false, 0)])
-        store.timeFilter = .today
-        XCTAssertTrue(store.hasActiveFilters)
-    }
-
-    func testHasActiveFiltersWhenURLFilterOn() {
-        store = makeStoreWithItems([("A", .text, nil, false, 0)])
-        store.urlFilter = true
-        XCTAssertTrue(store.hasActiveFilters)
-    }
-
-    func testHasActiveFiltersWhenHandoffFilterOn() {
-        store = makeStoreWithItems([("A", .text, nil, false, 0)])
-        store.handoffFilter = true
-        XCTAssertTrue(store.hasActiveFilters)
-    }
-
-    func testHasActiveFiltersWhenNoteFilterSet() {
-        store = makeStoreWithItems([("A", .text, nil, false, 0)])
-        store.noteFilter = .withNote
-        XCTAssertTrue(store.hasActiveFilters)
     }
 
     // MARK: - clearFilters

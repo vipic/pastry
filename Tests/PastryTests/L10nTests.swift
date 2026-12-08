@@ -8,21 +8,11 @@ final class L10nTests: XCTestCase {
     // MARK: - 菜单栏文案键值存在
 
     /// 菜单栏所有键在 catalog 中都有中英文翻译
-    func testMenuBarKeysExist() {
+    func testRequiredKeysHaveBothLocalizations() {
         let keys = [
             "menu.open_clipboard",
             "menu.about", "menu.settings", "menu.quit",
-            "menu.check_updates", "menu.onboarding", "menu.status_tooltip"
-        ]
-        for key in keys {
-            let value = L10n[key]
-            XCTAssertNotEqual(value, key,
-                              "\(key) 应有翻译，不应返回 key 本身")
-        }
-    }
-
-    func testOnboardingKeysExist() {
-        let keys = [
+            "menu.check_updates", "menu.onboarding", "menu.status_tooltip",
             "onboarding.window_title", "onboarding.later", "onboarding.back",
             "onboarding.copy.skip", "onboarding.start", "onboarding.continue",
             "onboarding.finish_open",
@@ -41,31 +31,11 @@ final class L10nTests: XCTestCase {
             "onboarding.copy.copied_action",
             "onboarding.copy.anywhere_hint",
             "onboarding.permission.title", "onboarding.permission.subtitle",
-            "onboarding.permission.optional_hint"
-        ]
-        for key in keys {
-            XCTAssertNotEqual(L10n[key], key, "\(key) 应有翻译")
-        }
-    }
-
-    /// 右键卡片菜单所有键存在
-    func testContextMenuKeysExist() {
-        let keys = [
+            "onboarding.permission.optional_hint",
             "context.pin", "context.unpin",
             "context.open", "context.open_with", "context.open_with_other",
             "context.preview", "context.share", "context.delete",
-            "context.show_in_finder"
-        ]
-        for key in keys {
-            let value = L10n[key]
-            XCTAssertNotEqual(value, key,
-                              "\(key) 应有翻译，不应返回 key 本身")
-        }
-    }
-
-    /// 历史保留设置所有键存在
-    func testHistoryRetentionSettingsKeysExist() {
-        let keys = [
+            "context.show_in_finder",
             "settings.history.section",
             "settings.history.max_items",
             "settings.history.max_age",
@@ -166,9 +136,11 @@ final class L10nTests: XCTestCase {
             "time.day_ago", "time.days_ago"
         ]
         for key in keys {
-            let value = L10n[key]
-            XCTAssertNotEqual(value, key,
-                              "\(key) 应有翻译，不应返回 key 本身")
+            for language in ["en", "zh-Hans"] {
+                let value = L10n.translation(for: key, language: language)
+                XCTAssertFalse(value?.isEmpty ?? true, "\(key) 缺少 \(language) 翻译")
+                XCTAssertNotEqual(value, key, "\(key) / \(language)")
+            }
         }
     }
 

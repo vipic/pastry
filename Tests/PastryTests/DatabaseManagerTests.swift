@@ -662,18 +662,10 @@ final class DatabaseManagerTests: XCTestCase {
         let items = db.recent()
         XCTAssertEqual(items.count, 1)
         XCTAssertEqual(items[0].displayCount, 1)
-    }
-
-    func testIncrementDisplayCountMultiple() {
-        let item = makeItem()
-        db.insert(item)
 
         db.incrementDisplayCount(id: item.id.uuidString)
         db.incrementDisplayCount(id: item.id.uuidString)
-        db.incrementDisplayCount(id: item.id.uuidString)
-
-        let items = db.recent()
-        XCTAssertEqual(items[0].displayCount, 3)
+        XCTAssertEqual(db.recent().first?.displayCount, 3)
     }
 
     // MARK: - 搜索

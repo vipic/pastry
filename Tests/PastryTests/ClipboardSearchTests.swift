@@ -55,25 +55,10 @@ final class ClipboardSearchTests: XCTestCase {
 
     // MARK: - 大小写
 
-    /// 查询全小写，content 全大写 → 应匹配
-    func testCaseInsensitiveQueryLower() {
-        let items = makeItems(["HELLO WORLD"])
-        let results = items.filtered(by: "hello")
-        XCTAssertEqual(results.count, 1)
-    }
-
-    /// 查询全大写，content 全小写 → 应匹配
-    func testCaseInsensitiveQueryUpper() {
-        let items = makeItems(["hello world"])
-        let results = items.filtered(by: "HELLO")
-        XCTAssertEqual(results.count, 1)
-    }
-
-    /// 查询混合大小写，content 混合大小写 → 应匹配
-    func testCaseInsensitiveMixedCase() {
-        let items = makeItems(["HeLLo WoRLd"])
-        let results = items.filtered(by: "hEllO")
-        XCTAssertEqual(results.count, 1)
+    func testCaseInsensitiveQueries() {
+        for (content, query) in [("HELLO WORLD", "hello"), ("hello world", "HELLO"), ("HeLLo WoRLd", "hEllO")] {
+            XCTAssertEqual(makeItems([content]).filtered(by: query).map(\.content), [content], query)
+        }
     }
 
     /// 中文不区分"大小写"（中日韩字符的小写 == 自身）
@@ -169,20 +154,14 @@ final class ClipboardSearchTests: XCTestCase {
     /// appName 为 nil 时不崩溃
     func testNilAppName() {
         let items = [makeItem(content: "无来源文本", app: nil)]
-        let results = items.filtered(by: "文本")
-        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(items.filtered(by: "文本").count, 1)
+        XCTAssertTrue(items.filtered(by: "Safari").isEmpty)
     }
 
     /// 同时匹配 content 和 appName → 每项只保留一份
     func testMatchBothContentAndAppName() {
-        let items = [
-            makeItem(content: "Hello World", app: "Safari"),
-        ]
-        let results = items.filtered(by: "hello")
-        XCTAssertEqual(results.count, 1)
-
-        let results2 = items.filtered(by: "safari")
-        XCTAssertEqual(results2.count, 1)
+        let item = makeItem(content: "Safari tab", app: "Safari")
+        XCTAssertEqual([item].filtered(by: "safari").map(\.id), [item.id])
     }
 
     // MARK: - 性能
@@ -208,14 +187,6 @@ final class ClipboardSearchTests: XCTestCase {
         XCTAssertEqual(results.count, 2)
         XCTAssertEqual(results[0].content, "A first")
         XCTAssertEqual(results[1].content, "A third")
-    }
-
-    /// 不修改原数组（值语义）
-    func testDoesNotMutate() {
-        let items = makeItems(["A", "B", "C"])
-        let originalCount = items.count
-        _ = items.filtered(by: "A")
-        XCTAssertEqual(items.count, originalCount)
     }
 
     // MARK: - 多种内容类型

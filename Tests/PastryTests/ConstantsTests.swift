@@ -9,23 +9,17 @@ final class ConstantsTests: XCTestCase {
 
     // MARK: - UserDefaults Keys
 
-    func testHotkeyKeyCodeKeyUsedInManager() {
-        // GlobalHotkeyManager 读取 key 一致
+    func testPublishedPreferenceKeysRemainCompatible() {
         XCTAssertEqual(UserDefaultsKeys.hotkeyKeyCode, "hotkey_keycode")
-    }
-
-    func testHotkeyModifiersKeyUsedInManager() {
         XCTAssertEqual(UserDefaultsKeys.hotkeyModifiers, "hotkey_modifiers")
-    }
-
-    func testLaunchAtLoginKey() {
         XCTAssertEqual(UserDefaultsKeys.launchAtLogin, "launch_at_login")
-    }
-
-    func testSoundEnabledKey() {
         XCTAssertEqual(UserDefaultsKeys.soundEnabled, "sound_enabled")
         XCTAssertEqual(UserDefaultsKeys.cardClickMode, "card_click_mode")
         XCTAssertEqual(UserDefaultsKeys.deleteRequiresConfirmation, "delete_requires_confirmation")
+        XCTAssertEqual(UserDefaultsKeys.linkPreviewNetworkEnabled, "link_preview_network_enabled")
+        XCTAssertEqual(UserDefaultsKeys.historyMaxItems, "history_max_items")
+        XCTAssertEqual(UserDefaultsKeys.historyMaxAgeDays, "history_max_age_days")
+        XCTAssertEqual(UserDefaultsKeys.performanceLoggingEnabled, "performance_logging_enabled")
     }
 
     func testTrayPlacementPreferencesAndCardAxis() {
@@ -127,19 +121,6 @@ final class ConstantsTests: XCTestCase {
 
         UserDefaults.standard.set(true, forKey: UserDefaultsKeys.soundEnabled)
         XCTAssertTrue(SoundFeedback.isEnabled)
-    }
-
-    func testLinkPreviewNetworkEnabledKey() {
-        XCTAssertEqual(UserDefaultsKeys.linkPreviewNetworkEnabled, "link_preview_network_enabled")
-    }
-
-    func testHistoryRetentionKeys() {
-        XCTAssertEqual(UserDefaultsKeys.historyMaxItems, "history_max_items")
-        XCTAssertEqual(UserDefaultsKeys.historyMaxAgeDays, "history_max_age_days")
-    }
-
-    func testPerformanceLoggingKey() {
-        XCTAssertEqual(UserDefaultsKeys.performanceLoggingEnabled, "performance_logging_enabled")
     }
 
     func testAppleIntelligenceDefaultsToDisabled() {

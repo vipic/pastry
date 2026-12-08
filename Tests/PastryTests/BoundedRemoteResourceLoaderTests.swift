@@ -26,6 +26,17 @@ final class BoundedRemoteResourceLoaderTests: XCTestCase {
         XCTAssertNil(error)
     }
 
+    func testProductionByteBudgetsWithoutContentLength() async {
+        for (budget, boundary) in [(NetworkAccessPolicy.maxHTMLBytes, 2_000_000), (NetworkAccessPolicy.maxImageBytes, 5_000_000)] {
+            let (data, _, error) = await load("/bytes/\(boundary)", maxBytes: budget)
+            XCTAssertNil(error)
+            XCTAssertEqual(data?.count, boundary)
+            let (excess, _, failure) = await load("/bytes/\(boundary + 1)", maxBytes: budget)
+            XCTAssertNil(excess)
+            XCTAssertEqual((failure as? URLError)?.code, .dataLengthExceedsMaximum)
+        }
+    }
+
     func testLoaderRejectsDeclaredOversizeBeforeReturningContent() async {
         let (data, _, error) = await load("/oversized")
         XCTAssertNil(data)
@@ -99,6 +110,13 @@ private final class ResourceProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let path = request.url!.path
+        if path.hasPrefix("/bytes/"), let count = Int(request.url!.lastPathComponent) {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [:])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(repeating: 0, count: count))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let headers = path == "/chunked" ? [:] : ["Content-Length": path == "/oversized" ? "6" : "5"]
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

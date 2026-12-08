@@ -155,7 +155,7 @@ Pastry/
 │       ├── PasteboardWriterTests.swift                # 独立 pasteboard 写回
 │       ├── BoundedRemoteResourceLoaderTests.swift    # 重定向与流式响应限制
 │       ├── SelectionStateTests.swift                  # 多选和区间选择
-│       ├── SigningConfigurationTests.swift            # 签名脚本和文档一致性
+│       ├── SigningConfigurationTests.swift            # 打包 plist 的验证码 AutoFill 配置
 │       ├── StoreManagerTests.swift                    # 搜索、筛选、收藏、删除和自然语言搜索意图
 │       ├── UpdateCheckerTests.swift                   # 版本比较和下载验证
 │       └── UpdateInstallScriptBuilderTests.swift      # 安装脚本安全性
@@ -201,7 +201,8 @@ Pastry/
 │   ├── release_smoke.sh               # 挂载、复制并首次启动正式 DMG
 │   ├── layout_dmg.m                    # 在最终可写卷生成布局，不打开 Finder
 │   ├── lib/
-│   │   └── command_log.sh             # deploy/release 命令耗时日志
+│   │   ├── command_log.sh             # deploy/release 命令耗时日志
+│   │   └── signing.sh                 # 稳定签名身份与签名调用
 │   └── tasks/
 │       ├── release.sh                 # mise release 参数检查和转发
 │       ├── release-auto.sh            # mise 自动版本发布包装

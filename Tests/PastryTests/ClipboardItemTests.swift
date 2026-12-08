@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Pastry
 
@@ -28,15 +29,10 @@ final class ClipboardItemTests: XCTestCase {
         )
     }
 
-    // MARK: - SourceFormat.iconName 覆盖
-
-    /// 所有类型都有图标名（fallback 依赖 SF Symbol 存在性）
-    func testSourceFormatAllIconsNonEmpty() {
-        for type in SourceFormat.allCases {
-            XCTAssertFalse(
-                type.iconName.isEmpty,
-                "SourceFormat.\(type) 的图标名不应为空"
-            )
+    /// 校验系统资源标识，而不锁定某个具体图标或测试界面外观。
+    func testSourceFormatsReferenceAvailableSystemSymbols() {
+        for format in SourceFormat.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: format.iconName, accessibilityDescription: nil), "\(format): \(format.iconName)")
         }
     }
 

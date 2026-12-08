@@ -67,9 +67,7 @@ final class LinkPreviewLoader {
                   data.count <= NetworkAccessPolicy.maxHTMLBytes,
                   let html = String(data: data, encoding: .utf8)
             else { DispatchQueue.main.async { completion(nil) }; return }
-            let title = self.extractMeta(from: html, tag: "og:title")
-                ?? self.extractTitleTag(from: html)
-                ?? self.extractMeta(from: html, tag: "og:site_name")
+            let title = self.previewTitle(from: html)
             let description = self.extractMeta(from: html, tag: "og:description")
             let imageURL = self.extractPreviewImageMeta(from: html).flatMap { src in
                 self.resolveImageURL(src: src, baseURL: url)
@@ -87,6 +85,10 @@ final class LinkPreviewLoader {
     }
 
     // MARK: - HTML 元数据提取
+
+    func previewTitle(from html: String) -> String? {
+        extractMeta(from: html, tag: "og:title") ?? extractTitleTag(from: html) ?? extractMeta(from: html, tag: "og:site_name")
+    }
 
     private func extractMeta(from html: String, tag: String) -> String? {
         let target = tag.lowercased()
@@ -423,7 +425,4 @@ final class LinkPreviewLoader {
         shared.extractLinkImage(from: html, baseURL: baseURL ?? URL(string: "https://example.com")!)
     }
 
-    static func extractTitleTagForTesting(from html: String) -> String? {
-        shared.extractTitleTag(from: html)
-    }
 }

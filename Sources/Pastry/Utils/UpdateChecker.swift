@@ -16,7 +16,11 @@ final class UpdateChecker {
     /// 当前 app 是否为开发版本
     var isDevBuild: Bool {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        return version.contains("-dev")
+        return Self.isDevelopmentVersion(version)
+    }
+
+    static func isDevelopmentVersion(_ version: String) -> Bool {
+        version.contains("-dev")
     }
 
     // MARK: - 公开发布信息

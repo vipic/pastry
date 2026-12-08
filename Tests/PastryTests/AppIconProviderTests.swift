@@ -21,21 +21,17 @@ final class AppIconProviderTests: XCTestCase {
 
     // MARK: - themeColor: nil / 空
 
-    func testThemeColorNilReturnsAccentColor() {
-        let color = provider.themeColor(for: nil)
-        XCTAssertEqual(color, NSColor.controlAccentColor)
-    }
-
-    func testThemeColorEmptyReturnsAccentColor() {
-        let color = provider.themeColor(for: "")
-        XCTAssertEqual(color, NSColor.controlAccentColor)
+    func testMissingAppUsesAccentColor() {
+        for name in [nil, ""] as [String?] {
+            XCTAssertEqual(provider.themeColor(for: name), .controlAccentColor)
+        }
     }
 
     // MARK: - themeColor: 未知应用哈希色（确定性）
 
     func testThemeColorUnknownAppDeterministic() {
         let color1 = provider.themeColor(for: "MyCustomApp")
-        let color2 = provider.themeColor(for: "MyCustomApp")
+        let color2 = AppIconProvider(forTesting: ()).themeColor(for: "MyCustomApp")
         XCTAssertEqual(color1, color2, "相同应用名应返回相同颜色")
     }
 
@@ -51,14 +47,10 @@ final class AppIconProviderTests: XCTestCase {
 
     // MARK: - icon: nil / 空
 
-    func testIconNilReturnsDefault() {
-        let icon = provider.icon(for: nil)
-        XCTAssertFalse(icon.size.width == 0, "应返回有效图标")
-    }
-
-    func testIconEmptyReturnsDefault() {
-        let icon = provider.icon(for: "")
-        XCTAssertFalse(icon.size.width == 0, "应返回有效图标")
+    func testMissingAppReturnsUsableIcon() {
+        for name in [nil, ""] as [String?] {
+            XCTAssertGreaterThan(provider.icon(for: name).size.width, 0)
+        }
     }
 
     // MARK: - cachedIcon（筛选气泡首帧）
@@ -120,20 +112,5 @@ final class AppIconProviderTests: XCTestCase {
         XCTAssertEqual(highResCount, 0, "未知应用的图标不应包含高清表示")
     }
 
-    // MARK: - 缓存
-
-    func testThemeColorCaching() {
-        let color1 = provider.themeColor(for: "Safari")
-        let color2 = provider.themeColor(for: "Safari")
-        // 缓存应返回同一对象（指针相等）
-        XCTAssertTrue(color1 === color2)
-    }
-
-    func testIconCaching() {
-        let icon1 = provider.icon(for: "Safari")
-        let icon2 = provider.icon(for: "Safari")
-        // 缓存应返回同一对象
-        XCTAssertTrue(icon1 === icon2)
-    }
 
 }

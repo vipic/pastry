@@ -16,6 +16,7 @@ scripts=(
     scripts/diagnostics.sh
     scripts/generate_release_notes.sh
     scripts/lib/command_log.sh
+    scripts/lib/signing.sh
     scripts/next_version.sh
     scripts/verify_release.sh
     scripts/release_smoke.sh

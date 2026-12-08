@@ -136,10 +136,9 @@ final class UpdateCheckerTests: XCTestCase {
     // MARK: - isDevBuild
 
     func testIsDevBuildDetection() {
-        let checker = UpdateChecker.shared
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        let isDev = version.contains("-dev")
-        XCTAssertEqual(checker.isDevBuild, isDev)
+        XCTAssertTrue(UpdateChecker.isDevelopmentVersion("1.2.3-dev"))
+        XCTAssertFalse(UpdateChecker.isDevelopmentVersion("1.2.3"))
+        XCTAssertFalse(UpdateChecker.isDevelopmentVersion(""))
     }
 
     func testRateLimitDoesNotMaskPermissionOrServerErrors() throws {
@@ -206,64 +205,4 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(notes.first?.htmlURL, "https://example.com/v1.4.2")
     }
 
-    func testUpdateInstallScriptUsesBackupReplaceWithoutResigning() {
-        let script = UpdateInstallScriptBuilder.script(
-            stableDMGPath: "/tmp/pastry_update.dmg",
-            targetPath: "/Applications/Pastry.app",
-            expectedVersion: "1.3.18",
-            updateDirectory: "/Users/x/Library/Application Support/Pastry"
-        )
-
-        XCTAssertTrue(script.contains("BACKUP=\"$TARGET_PARENT/.${TARGET_NAME}.update-backup-$(date +%s)\""))
-        XCTAssertTrue(script.contains(#"LOG="$UPDATE_DIR/update.log""#))
-        XCTAssertTrue(script.contains(#"ERROR_FILE="$UPDATE_DIR/update_error.txt""#))
-        XCTAssertTrue(script.contains(#"printf "%s\n" "$1" > "$ERROR_FILE""#))
-        XCTAssertTrue(script.contains("exec >> \"$LOG\" 2>&1"))
-        XCTAssertTrue(script.contains("mv \"$TARGET\" \"$BACKUP\""))
-        XCTAssertTrue(script.contains("mv \"$BACKUP\" \"$TARGET\""))
-        XCTAssertFalse(script.contains("codesign --force --deep --sign"))
-        XCTAssertFalse(script.contains("更新包签名身份与当前 App 不匹配\" >&2\n            hdiutil detach"))
-    }
-
-    func testUpdateInstallScriptVerifiesExpectedVersion() {
-        let script = UpdateInstallScriptBuilder.script(
-            stableDMGPath: "/tmp/pastry_update.dmg",
-            targetPath: "/Applications/Pastry.app",
-            expectedVersion: "1.3.18",
-            updateDirectory: "/Users/x/Library/Application Support/Pastry"
-        )
-
-        XCTAssertTrue(script.contains("EXPECTED_VERSION=\"1.3.18\""))
-        XCTAssertTrue(script.contains("CANDIDATE_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString'"))
-        XCTAssertTrue(script.contains("INSTALLED_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString'"))
-        XCTAssertTrue(script.contains("更新包版本不匹配"))
-        XCTAssertTrue(script.contains("安装后版本仍为"))
-    }
-
-    func testUpdateInstallScriptRejectsSignatureMismatchAndAdhoc() {
-        let script = UpdateInstallScriptBuilder.script(
-            stableDMGPath: "/tmp/pastry_update.dmg",
-            targetPath: "/Applications/Pastry.app",
-            expectedVersion: "1.3.20",
-            updateDirectory: "/Users/x/Library/Application Support/Pastry"
-        )
-
-        XCTAssertTrue(script.contains("Signature=adhoc"))
-        XCTAssertTrue(script.contains("更新包使用 ad-hoc 签名，拒绝自动更新"))
-        XCTAssertTrue(script.contains("更新包签名身份与当前 App 不匹配，拒绝自动更新"))
-        XCTAssertTrue(script.contains("fail_update \"更新包签名身份与当前 App 不匹配，拒绝自动更新\""))
-        XCTAssertTrue(script.contains("fail_update \"更新包签名校验失败\""))
-        XCTAssertTrue(script.contains("CANDIDATE_REQ=$(/usr/bin/codesign -dr - \"$CANDIDATE\""))
-        XCTAssertTrue(script.contains(#"[ "$CANDIDATE_REQ" != "$CURRENT_REQ" ]"#))
-        XCTAssertFalse(script.contains(#"-R="$CURRENT_REQ""#))
-        XCTAssertFalse(script.contains(#"-R="designated => $CURRENT_REQ""#))
-
-        guard let mismatchRange = script.range(of: "fail_update \"更新包签名身份与当前 App 不匹配"),
-              let replaceRange = script.range(of: "# 替换整个 .app") else {
-            XCTFail("Script should contain signature mismatch rejection and replacement step")
-            return
-        }
-        let mismatchBlock = script[mismatchRange.lowerBound..<replaceRange.lowerBound]
-        XCTAssertTrue(mismatchBlock.contains("fail_update"))
-    }
 }

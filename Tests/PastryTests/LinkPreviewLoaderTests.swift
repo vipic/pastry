@@ -368,67 +368,27 @@ final class LinkPreviewLoaderTests: XCTestCase {
 
     // MARK: - <title> 标签提取（og:title 缺失时的降级）
 
-    func testTitleTagSimple() {
-        let html = "<html><head><title>页面标题</title></head><body></body></html>"
-        let result = LinkPreviewLoader.extractTitleTagForTesting(from: html)
-        XCTAssertEqual(result, "页面标题")
-    }
-
-    func testTitleTagWithWhitespace() {
-        let html = "<title>  前后空格  </title>"
-        let result = LinkPreviewLoader.extractTitleTagForTesting(from: html)
-        XCTAssertEqual(result, "前后空格")
-    }
-
-    func testTitleTagEmpty() {
-        let html = "<title></title>"
-        let result = LinkPreviewLoader.extractTitleTagForTesting(from: html)
-        XCTAssertNil(result)
-    }
-
-    func testTitleTagNotPresent() {
-        let html = "<html><head></head><body>无标题</body></html>"
-        let result = LinkPreviewLoader.extractTitleTagForTesting(from: html)
-        XCTAssertNil(result)
-    }
-
-    func testTitleTagCaseInsensitive() {
-        let html = "<HTML><HEAD><TITLE>大写标题</TITLE></HEAD></HTML>"
-        let result = LinkPreviewLoader.extractTitleTagForTesting(from: html)
-        XCTAssertEqual(result, "大写标题")
-    }
-
-    func testTitleTagOnlyWhitespace() {
-        let html = "<title>   </title>"
-        let result = LinkPreviewLoader.extractTitleTagForTesting(from: html)
-        XCTAssertNil(result)
+    func testTitleTagVariants() {
+        let cases: [(String, String?)] = [
+            ("<title>页面标题</title>", "页面标题"), ("<title> 标题 </title>", "标题"),
+            ("<TITLE>大写标题</TITLE>", "大写标题"), ("<title></title>", nil),
+            ("<title>   </title>", nil), ("<body>无标题</body>", nil),
+        ]
+        for (html, expected) in cases {
+            XCTAssertEqual(LinkPreviewLoader.shared.previewTitle(from: html), expected, html)
+        }
     }
 
     // MARK: - og:site_name 降级（og:title 和 <title> 都缺失时——如 X.com SPA）
 
     func testOGSiteNameFallback() {
-        // X.com 风格：只有 og:site_name，无 og:title / <title>
-        let html = "<head><meta property=\"og:site_name\" content=\"X (formerly Twitter)\"></head>"
-        // 模拟 title 提取链：og:title → <title> → og:site_name
-        let ogTitle = LinkPreviewLoader.extractMetaForTesting(from: html, tag: "og:title")
-        let titleTag = LinkPreviewLoader.extractTitleTagForTesting(from: html)
-        let siteName = LinkPreviewLoader.extractMetaForTesting(from: html, tag: "og:site_name")
-
-        XCTAssertNil(ogTitle, "og:title 应缺失")
-        XCTAssertNil(titleTag, "<title> 应缺失")
-        XCTAssertEqual(siteName, "X (formerly Twitter)", "og:site_name 应被提取")
-    }
-
-    /// 三个都缺失 → nil
-    func testAllTitleSourcesMissing() {
-        let html = "<html><head></head><body>无任何元数据</body></html>"
-        let ogTitle = LinkPreviewLoader.extractMetaForTesting(from: html, tag: "og:title")
-        let titleTag = LinkPreviewLoader.extractTitleTagForTesting(from: html)
-        let siteName = LinkPreviewLoader.extractMetaForTesting(from: html, tag: "og:site_name")
-
-        XCTAssertNil(ogTitle)
-        XCTAssertNil(titleTag)
-        XCTAssertNil(siteName)
+        let site = "<meta property='og:site_name' content='站点'>"
+        let title = "<title>文章</title>"
+        let og = "<meta property='og:title' content='分享标题'>"
+        let loader = LinkPreviewLoader.shared
+        XCTAssertEqual(loader.previewTitle(from: site), "站点")
+        XCTAssertEqual(loader.previewTitle(from: site + title), "文章")
+        XCTAssertEqual(loader.previewTitle(from: site + title + og), "分享标题")
     }
 
     // MARK: - 缓存行为
@@ -438,28 +398,4 @@ final class LinkPreviewLoaderTests: XCTestCase {
         XCTAssertNil(result, "未加载过的 URL 缓存应为 nil")
     }
 
-    func testPreviewStructInit() {
-        let p = LinkPreviewLoader.Preview(
-            title: "标题",
-            description: "描述",
-            imageURL: "https://img.example.com/pic.jpg",
-            host: "example.com"
-        )
-        XCTAssertEqual(p.title, "标题")
-        XCTAssertEqual(p.description, "描述")
-        XCTAssertEqual(p.imageURL, "https://img.example.com/pic.jpg")
-        XCTAssertEqual(p.host, "example.com")
-    }
-
-    func testPreviewStructNilDescription() {
-        let p = LinkPreviewLoader.Preview(
-            title: "仅标题",
-            description: nil,
-            imageURL: nil,
-            host: "host.com"
-        )
-        XCTAssertEqual(p.title, "仅标题")
-        XCTAssertNil(p.description)
-        XCTAssertNil(p.imageURL)
-    }
 }

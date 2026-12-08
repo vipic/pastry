@@ -21,6 +21,7 @@ test -d "$resources"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" == "com.nekutai.pastry" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")" == "26.0" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$plist")" == "true" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac' "$plist")" == "true" ]]
 codesign --verify --deep --strict "$app_dir"
 if codesign -dv "$app_dir" 2>&1 | grep -Fq 'Signature=adhoc'; then
   echo "发布应用不能使用 ad-hoc 签名。" >&2

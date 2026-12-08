@@ -12,18 +12,14 @@ APP_DIR="$HOME/Applications/${APP_NAME} Dev.app"
 CONTENTS="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
-IDENTITY="${CODESIGN_IDENTITY:-Nekutai}"
+source "$PROJECT_DIR/scripts/lib/signing.sh"
+IDENTITY="$(stable_signing_identity)"
 source "$PROJECT_DIR/scripts/lib/command_log.sh"
 command_log_init deploy debug
 trap 'command_log_finish $?' EXIT
 
 echo "⚡ Deploying $APP_NAME (debug)..."
 
-if [ "$IDENTITY" = "-" ]; then
-    echo "❌ Pastry 需要稳定代码签名以保留辅助功能授权，不能使用 ad-hoc 签名。"
-    echo "   请创建自签名代码签名证书，或设置 CODESIGN_IDENTITY 为开发者账号证书。"
-    exit 1
-fi
 echo "🔐 签名身份: $IDENTITY"
 
 cd "$PROJECT_DIR"
@@ -119,7 +115,7 @@ echo "✅ 版本号已注入: $DEV_VERSION"
 # 6. 清除残留签名（二进制替换后签名失效）并深签整个 bundle
 command_log_stage "6-代码签名"
 rm -rf "$APP_DIR/_CodeSignature" 2>/dev/null || true
-if ! command_log_run codesign_dev_app codesign --force --deep --sign "$IDENTITY" "$APP_DIR"; then
+if ! command_log_run codesign_dev_app sign_app "$APP_DIR"; then
     echo "❌ \"$IDENTITY\" 签名失败。Pastry 不会改用 ad-hoc，因为这会破坏辅助功能授权体验。"
     echo "   请检查钥匙串中是否存在该代码签名证书，或通过 CODESIGN_IDENTITY 指定稳定证书。"
     exit 1

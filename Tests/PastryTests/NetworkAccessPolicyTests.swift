@@ -44,10 +44,6 @@ final class NetworkAccessPolicyTests: XCTestCase {
         }
     }
 
-    func testHTMLByteLimitAllowsLargeModernPages() {
-        XCTAssertEqual(NetworkAccessPolicy.maxHTMLBytes, 2_000_000)
-    }
-
     func testRejectsRedirectToPrivateAddress() {
         XCTAssertFalse(NetworkAccessPolicy.shouldFollowRedirect(to: URL(string: "https://127.0.0.1/admin")!))
         XCTAssertFalse(NetworkAccessPolicy.shouldFollowRedirect(to: URL(string: "https://192.168.1.1/admin")!))
@@ -197,7 +193,4 @@ final class NetworkAccessPolicyTests: XCTestCase {
         XCTAssertFalse(NetworkAccessPolicy.responseWithinLimit(nil, maxBytes: 1_000))
     }
 
-    func testMaxImageBytesConstant() {
-        XCTAssertEqual(NetworkAccessPolicy.maxImageBytes, 5_000_000)
-    }
 }

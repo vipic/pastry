@@ -10,52 +10,16 @@ final class HotkeyUtilsTests: XCTestCase {
 
     // MARK: - nseventModifiersToCarbon
 
-    func testCommandOnly() {
-        let flags: NSEvent.ModifierFlags = .command
-        let carbon = nseventModifiersToCarbon(flags)
-        XCTAssertEqual(carbon, UInt32(cmdKey))
-    }
-
-    func testShiftOnly() {
-        let flags: NSEvent.ModifierFlags = .shift
-        let carbon = nseventModifiersToCarbon(flags)
-        XCTAssertEqual(carbon, UInt32(shiftKey))
-    }
-
-    func testOptionOnly() {
-        let flags: NSEvent.ModifierFlags = .option
-        let carbon = nseventModifiersToCarbon(flags)
-        XCTAssertEqual(carbon, UInt32(optionKey))
-    }
-
-    func testControlOnly() {
-        let flags: NSEvent.ModifierFlags = .control
-        let carbon = nseventModifiersToCarbon(flags)
-        XCTAssertEqual(carbon, UInt32(controlKey))
-    }
-
-    func testCommandShift() {
-        let flags: NSEvent.ModifierFlags = [.command, .shift]
-        let carbon = nseventModifiersToCarbon(flags)
-        XCTAssertEqual(carbon, UInt32(cmdKey) | UInt32(shiftKey))
-    }
-
-    func testCommandOptionControl() {
-        let flags: NSEvent.ModifierFlags = [.command, .option, .control]
-        let carbon = nseventModifiersToCarbon(flags)
-        XCTAssertEqual(carbon, UInt32(cmdKey) | UInt32(optionKey) | UInt32(controlKey))
-    }
-
-    func testAllFourModifiers() {
-        let flags: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
-        let carbon = nseventModifiersToCarbon(flags)
-        XCTAssertEqual(carbon, UInt32(cmdKey) | UInt32(shiftKey) | UInt32(optionKey) | UInt32(controlKey))
-    }
-
-    func testNoModifiers() {
-        let flags: NSEvent.ModifierFlags = []
-        let carbon = nseventModifiersToCarbon(flags)
-        XCTAssertEqual(carbon, 0)
+    func testModifierConversionPreservesEachBit() {
+        let cases: [(NSEvent.ModifierFlags, Int)] = [
+            ([], 0), (.command, cmdKey), (.shift, shiftKey), (.option, optionKey), (.control, controlKey),
+            ([.command, .shift], cmdKey | shiftKey),
+            ([.command, .option, .control], cmdKey | optionKey | controlKey),
+            ([.command, .shift, .option, .control], cmdKey | shiftKey | optionKey | controlKey),
+        ]
+        for (flags, expected) in cases {
+            XCTAssertEqual(nseventModifiersToCarbon(flags), UInt32(expected), "\(flags)")
+        }
     }
 
     func testConfiguredShortcutMatchRequiresKeyAndModifiers() {

@@ -73,18 +73,12 @@ enum L10n {
         return catalog
     }
 
+    static func translation(for key: String, language: String) -> String? {
+        catalog[key]?[language]
+    }
+
     static subscript(_ key: String) -> String {
-        let lang = currentLanguage()
-        if let localizations = catalog[key] {
-            if let value = localizations[lang] {
-                return value
-            }
-            // Fallback to zh-Hans (source language)
-            if let value = localizations["zh-Hans"] {
-                return value
-            }
-        }
-        return key
+        translation(for: key, language: currentLanguage()) ?? translation(for: key, language: "zh-Hans") ?? key
     }
 
     /// 参数化本地化字符串。占位符用 %@。
