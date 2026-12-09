@@ -107,6 +107,16 @@ final class FilePreviewTests: XCTestCase {
         XCTAssertTrue(originalPath.hasSuffix(".original.png"))
     }
 
+    func testPreviewDecoderDownsamplesAndChargesDecodedBitmapBytes() throws {
+        let data = generateTestPNGData(width: 1_800, height: 900)
+        let bitmap = try XCTUnwrap(PreviewImageDecoder.thumbnail(from: data))
+        let decoded = try XCTUnwrap(bitmap.image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        XCTAssertLessThan(decoded.width, 1_800)
+        XCTAssertEqual(decoded.width, decoded.height * 2)
+        XCTAssertEqual(bitmap.cost, decoded.bytesPerRow * decoded.height)
+        XCTAssertNil(PreviewImageDecoder.thumbnail(from: Data([0x00])))
+    }
+
     func testImageDragProviderUsesReadablePNGName() {
         let pngData = generateTestPNGData(width: 16, height: 16)
         let image = NSImage(data: pngData)!

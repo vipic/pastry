@@ -24,10 +24,6 @@ let package = Package(
             path: "Sources/CSQLCipher",
             sources: ["include/shim.c"],
             publicHeadersPath: "include",
-            cSettings: [
-                .define("SQLITE_HAS_CODEC"),
-                .define("SQLCIPHER_CRYPTO_CC"),
-            ],
             linkerSettings: [
                 .unsafeFlags(["-LSources/CSQLCipher", "-lsqlcipher"]),
                 .linkedFramework("CoreFoundation"),

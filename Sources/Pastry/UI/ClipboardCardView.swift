@@ -92,7 +92,12 @@ struct ClipboardCardView: View {
     @State private var locatedFileURLs: [URL]?
 
     /// 路径 → NSImage 缓存，避免重绘时重复创建实例导致闪烁
-    private nonisolated(unsafe) static let imageCache = NSCache<NSString, NSImage>()
+    private nonisolated(unsafe) static let imageCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 200
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -745,22 +750,22 @@ struct ClipboardCardView: View {
                 asyncFilePreview = cached
                 return
             }
-            let imageLoadTask = Task.detached(priority: .userInitiated, operation: { () -> NSImage? in
+            let imageLoadTask = Task.detached(priority: .userInitiated) { () -> (image: NSImage, cost: Int)? in
                 guard !Task.isCancelled else { return nil }
-                return NSImage(contentsOfFile: path)
-            })
-            let img = await withTaskCancellationHandler {
+                return PreviewImageDecoder.thumbnail(at: url)
+            }
+            let thumbnail = await withTaskCancellationHandler {
                 await imageLoadTask.value
             } onCancel: {
                 imageLoadTask.cancel()
             }
             guard !Task.isCancelled else { return }
-            if let img {
-                Self.imageCache.setObject(img, forKey: key)
+            if let thumbnail {
+                Self.imageCache.setObject(thumbnail.image, forKey: key, cost: thumbnail.cost)
                 var t = Transaction()
                 t.disablesAnimations = true
                 withTransaction(t) {
-                    asyncFilePreview = img
+                    asyncFilePreview = thumbnail.image
                 }
             }
             return
@@ -803,12 +808,16 @@ struct ClipboardCardView: View {
                         continue
                     }
 
+                    let thumbnail = needsThumbnail ? PreviewImageDecoder.thumbnail(at: url) : nil
                     let loaded: NSImage? = needsThumbnail
-                        ? NSImage(contentsOfFile: url.path)
+                        ? thumbnail?.image
                         : NSWorkspace.shared.icon(forFile: url.path)
 
                     if let loaded = loaded {
-                        Self.imageCache.setObject(loaded, forKey: cacheKey)
+                        let cost = thumbnail?.cost ?? loaded.representations.reduce(64 * 1024) { total, rep in
+                            total + max(0, rep.pixelsWide) * max(0, rep.pixelsHigh) * 4
+                        }
+                        Self.imageCache.setObject(loaded, forKey: cacheKey, cost: cost)
                         icons.append((url, loaded, needsThumbnail))
                     }
                 }

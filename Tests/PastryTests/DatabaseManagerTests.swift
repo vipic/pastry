@@ -1,5 +1,4 @@
 import XCTest
-import OSLog
 import CSQLCipher
 @testable import Pastry
 
@@ -11,27 +10,19 @@ final class DatabaseManagerTests: XCTestCase {
     var db: DatabaseManager!
     var tempPath: String!
 
-    func testFailedRecoveryDoesNotCreateEmptyDatabase() throws {
-        final class FailedMoves: FileManager, @unchecked Sendable {
-            override func moveItem(atPath srcPath: String, toPath dstPath: String) throws {
-                throw CocoaError(.fileWriteNoPermission)
-            }
-        }
+    func testUnreadableDatabaseIsLeftUntouched() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let path = root.appendingPathComponent("clips.db").path
-        let candidate = path + ".plaintext-migrate"
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(candidate, &handle), SQLITE_OK)
-        XCTAssertEqual(sqlite3_exec(handle, "CREATE TABLE retained(value TEXT);", nil, nil, nil), SQLITE_OK)
-        sqlite3_close(handle)
-        let before = try Data(contentsOf: URL(fileURLWithPath: candidate))
-        let manager = DatabaseManager(dbPath: path, migrationFileManager: FailedMoves())
-        withExtendedLifetime(manager) {
-            XCTAssertFalse(FileManager.default.fileExists(atPath: path))
-        }
-        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: candidate)), before)
+        let url = root.appendingPathComponent("clips.db")
+        let original = Data(repeating: 0x42, count: 4096)
+        try original.write(to: url)
+
+        let manager = DatabaseManager(dbPath: url.path)
+        XCTAssertNil(manager.allImageContentPaths())
+        XCTAssertEqual(manager.insert(makeItem()), .skipped)
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["clips.db"])
     }
 
     override func setUp() {
@@ -114,106 +105,6 @@ final class DatabaseManagerTests: XCTestCase {
     }
 
     // MARK: - 基本 CRUD
-
-    func testPlaintextDatabaseDoesNotCreateKeyFile() {
-        XCTAssertFalse(FileManager.default.fileExists(atPath: tempPath + ".key"))
-    }
-
-    func testLegacyMigratorRemovesStaleKeyBesidePlaintextDatabase() throws {
-        let keyPath = tempPath + ".key"
-        try Data("obsolete".utf8).write(to: URL(fileURLWithPath: keyPath))
-
-        LegacyEncryptedDatabaseMigrator(
-            dbPath: tempPath,
-            log: Logger(subsystem: "com.nekutai.pastry.tests", category: "database-migrator")
-        ).migrateIfNeeded()
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: keyPath))
-        XCTAssertEqual(db.recent().count, 0)
-    }
-
-    func testLegacyMigratorConvertsEncryptedDatabaseToPlaintext() throws {
-        let path = FileManager.default.temporaryDirectory
-            .appendingPathComponent("pastry-encrypted-\(UUID().uuidString).db").path
-        let keyPath = path + ".key"
-        defer {
-            for suffix in ["", ".key", "-wal", "-shm", ".plaintext-migrate", ".encrypted-backup"] {
-                try? FileManager.default.removeItem(atPath: path + suffix)
-            }
-        }
-
-        let key = Data(repeating: 0x2A, count: 32)
-        var encrypted: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(path, &encrypted), SQLITE_OK)
-        XCTAssertEqual(key.withUnsafeBytes { bytes in
-            sqlite3_key(encrypted, bytes.baseAddress, Int32(key.count))
-        }, SQLITE_OK)
-        executeRaw("CREATE TABLE sample(value TEXT NOT NULL);", on: encrypted)
-        executeRaw("INSERT INTO sample VALUES ('preserved');", on: encrypted)
-        sqlite3_close(encrypted)
-        encrypted = nil
-        try LegacyEncryptedDatabaseMigrator.writeLegacyKeyForTesting(key, to: keyPath)
-
-        LegacyEncryptedDatabaseMigrator(
-            dbPath: path,
-            log: Logger(subsystem: "com.nekutai.pastry.tests", category: "database-migrator")
-        ).migrateIfNeeded()
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: keyPath))
-        var plaintext: OpaquePointer?
-        XCTAssertEqual(sqlite3_open_v2(path, &plaintext, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
-        var statement: OpaquePointer?
-        XCTAssertEqual(sqlite3_prepare_v2(plaintext, "SELECT value FROM sample;", -1, &statement, nil), SQLITE_OK)
-        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
-        XCTAssertEqual(String(cString: sqlite3_column_text(statement, 0)), "preserved")
-        sqlite3_finalize(statement)
-        sqlite3_close(plaintext)
-    }
-
-    /// 「原库已搬走、明文尚未就位」的崩溃残留：启动时必须恢复明文，而不是新建空库
-    func testLegacyMigratorRecoversPlaintextLeftByInterruptedReplacement() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("pastry-interrupted-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let path = directory.appendingPathComponent("clips.db").path
-        // 出作用域后连接关闭并 checkpoint WAL，保证明文内容落在主文件里
-        do {
-            let exported = DatabaseManager(dbPath: path + ".plaintext-migrate")
-            exported.insert(ClipboardItem(content: "中断前已导出的历史", sourceFormat: .text))
-        }
-        try Data("encrypted".utf8).write(to: URL(fileURLWithPath: path + ".encrypted-backup"))
-
-        LegacyEncryptedDatabaseMigrator(
-            dbPath: path,
-            log: Logger(subsystem: "com.nekutai.pastry.tests", category: "database-migrator")
-        ).migrateIfNeeded()
-
-        XCTAssertTrue(FileManager.default.fileExists(atPath: path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: path + ".plaintext-migrate"))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: path + ".encrypted-backup"))
-        XCTAssertEqual(DatabaseManager(dbPath: path).recent().first?.content, "中断前已导出的历史")
-    }
-
-    /// 只有加密备份残留（明文导出未完成）时必须回滚备份，避免启动出空库
-    func testLegacyMigratorRollsBackToEncryptedBackupWhenPlaintextMissing() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("pastry-interrupted-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let path = directory.appendingPathComponent("clips.db").path
-        try Data("encrypted-backup".utf8).write(to: URL(fileURLWithPath: path + ".encrypted-backup"))
-
-        LegacyEncryptedDatabaseMigrator(
-            dbPath: path,
-            log: Logger(subsystem: "com.nekutai.pastry.tests", category: "database-migrator")
-        ).migrateIfNeeded()
-
-        XCTAssertTrue(FileManager.default.fileExists(atPath: path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: path + ".encrypted-backup"))
-    }
 
     func testStartupRepairsLegacyFTSSchemaWithoutVersionGate() throws {
         let path = FileManager.default.temporaryDirectory
@@ -298,6 +189,57 @@ final class DatabaseManagerTests: XCTestCase {
         XCTAssertEqual(manager.insert(inserted), .inserted)
         XCTAssertEqual(manager.search(query: "current").map(\.id), [inserted.id])
         XCTAssertTrue(manager.recent().contains { $0.content == "legacy searchable text" })
+    }
+
+    func testLegacyDedupBackfillResumesAndPreservesSearchAndFavorites() throws {
+        let legacy = (0..<18).map { makeItem(content: "legacy needle \($0)", pinned: true, favoriteNote: "保留备注") }
+        for item in legacy { assertInserted(item) }
+        db = nil
+
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(tempPath, &raw), SQLITE_OK)
+        for item in legacy {
+            executeRaw("UPDATE clips SET dedup_key = '\(item.dedupKey)' WHERE id = '\(item.id.uuidString)';", on: raw)
+        }
+        // 模拟旧库的 INSERT 触发器仍然存在，验证新版打开时确实删除它。
+        executeRaw("CREATE TRIGGER trg_cleanup_old AFTER INSERT ON clips BEGIN SELECT RAISE(ABORT, 'obsolete'); END;", on: raw)
+        sqlite3_close(raw)
+
+        db = DatabaseManager(dbPath: tempPath)
+        let pendingReplacement = makeItem(content: legacy.last!.content, type: .html)
+        guard case .replaced(let oldID, true, "保留备注", _) = db.insert(pendingReplacement) else {
+            return XCTFail("尚未迁移的旧键也应参与去重")
+        }
+        XCTAssertEqual(oldID, legacy.last?.id.uuidString)
+        XCTAssertTrue(db.migrateLegacyDedupKeyBatch())
+        db = nil
+        db = DatabaseManager(dbPath: tempPath)
+        XCTAssertFalse(db.migrateLegacyDedupKeyBatch(), "重开后应只处理最后一个未迁移项")
+
+        XCTAssertEqual(Set(db.search(query: "needle", limit: 30).map(\.id)),
+                       Set(legacy.dropLast().map(\.id) + [pendingReplacement.id]))
+        let convertedReplacement = makeItem(content: legacy[0].content, type: .rtf)
+        guard case .replaced(let migratedID, true, "保留备注", _) = db.insert(convertedReplacement) else {
+            return XCTFail("已迁移的摘要键应跨富文本格式去重")
+        }
+        XCTAssertEqual(migratedID, legacy[0].id.uuidString)
+        XCTAssertEqual(db.stats().favoriteCount, 18)
+    }
+
+    func testFailedDedupReplacementRollsBackOldItemAndFTS() {
+        let old = makeItem(content: "rollback needle", pinned: true, favoriteNote: "保留备注")
+        assertInserted(old)
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(tempPath, &raw), SQLITE_OK)
+        executeRaw("CREATE TRIGGER reject_replacement BEFORE INSERT ON clips WHEN new.app_name = 'Reject' BEGIN SELECT RAISE(ABORT, 'test'); END;", on: raw)
+        sqlite3_close(raw)
+
+        let replacement = makeItem(content: old.content, app: "Reject")
+        XCTAssertEqual(db.insert(replacement), .skipped)
+        XCTAssertEqual(db.recent().map(\.id), [old.id])
+        XCTAssertEqual(db.search(query: "needle").map(\.id), [old.id])
+        XCTAssertEqual(db.recent().first?.favoriteNote, "保留备注")
+        assertInserted(makeItem(content: old.content, app: "Allowed"))
     }
 
     /// 插入一条 → recent() 应包含它

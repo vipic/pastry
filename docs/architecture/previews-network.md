@@ -11,15 +11,16 @@
 ## 网页与缩略图流程
 
 1. `LinkPreviewLoader.load` 先检查默认关闭的网络预览开关，再查 URL 对应的内存缓存。
-2. 缓存未命中时经共享流式下载器获取 HTML。标题依次取 `og:title`、`title`、`og:site_name`；描述取 `og:description`。
+2. 缓存未命中时经共享流式下载器获取 HTML。解析脱离 URLSession 串行回调，使用最多两个并发后台操作；复用正则并在一次元数据扫描中记录各键的首个非空值。标题依次取 `og:title`、`title`、`og:site_name`；描述取 `og:description`。
 3. 图片依次尝试 Open Graph / Twitter / itemprop 元数据、`link` 图片声明、前 30 个 `img` 的语义评分。评分降低 logo、icon、avatar 的权重，而不是一律过滤；候选全部过滤后取第一个可解析图片，并非“最大的图片”。
 4. 图片源支持 lazy 属性和 srcset；相对路径以请求页面 URL 解析，HTTP 图源升级为 HTTPS，但最终仍需网络策略放行。
-5. `RemoteImageLoader` 下载、解码并缓存图片，`RemoteThumbnail` 管理视图请求状态和自己的缓存。网页摘要、图片加载器和缩略图视图有不同的 NSCache，不能当成统一的持久缓存。
+5. `RemoteImageLoader` 下载图片，在独立后台队列降采样并统一管理远程图片缓存；`RemoteThumbnail` 只跟踪视图请求状态。远程缓存与本地卡片预览都使用 [PreviewImageDecoder](../../Sources/Pastry/Utils/PreviewImageDecoder.swift)，按卡片最长边的三倍限制像素并以解码后的行字节数 × 高度估算缓存成本。两个缓存分别限制条数和成本，不为计费进行 TIFF 编码。打开、粘贴和 Quick Look 仍读取原文件。
 
-卡片未得到摘要或图片时使用当前内容视图的占位状态；不要依赖旧 AGENTS 中“统一使用 redacted 骨架屏”的描述。缓存命中与异步下载的回调路径不同，调用方更新 UI 时需确认线程。
+卡片未得到摘要或图片时使用当前内容视图的占位状态；不要依赖旧 AGENTS 中“统一使用 redacted 骨架屏”的描述。网页与远程缩略图加载入口、缓存命中回调及异步完成回调统一在主线程交付视图。
 
 ## 网络边界
 
+- 联网预览默认关闭。开启后，页面和图片服务器（可能是不同站点）能看到它们收到的请求 URL（路径和查询参数）、来源 IP、请求头和时间。HTTPS 防止链路上直接读取请求内容，但不对接收服务器隐藏这些信息；临时网络会话也不等于匿名。
 - `NetworkAccessPolicy` 检查 HTTPS、主机字面量和 DNS 解析地址。localhost、`.local` 及代码列出的内网、链路本地等地址受到限制，DNS 失败时拒绝请求。
 - 初始请求、每次重定向和最终响应都检查策略；只接受 2xx 响应。
 - HTML 上限为 2,000,000 字节，图片为 5,000,000 字节。下载器在累积数据超过上限时立即取消，而非只信任 Content-Length。

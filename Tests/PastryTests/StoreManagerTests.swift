@@ -730,6 +730,49 @@ final class StoreManagerTests: XCTestCase {
         XCTAssertNotEqual(a.dedupKey, b.dedupKey)
     }
 
+    func testQueuedWritesPublishInOrderAndApplyReplacementAndRetention() async {
+        let old = ClipboardItem(content: "old", sourceFormat: .text, appName: "Safari")
+        let pruned = ClipboardItem(content: "pruned", sourceFormat: .text, appName: "Notes")
+        let first = ClipboardItem(content: "first", sourceFormat: .text, appName: "Xcode")
+        let second = ClipboardItem(content: "second", sourceFormat: .text, appName: "Chrome")
+        store = StoreManager(items: [old, pruned], insertPersistence: { item in
+            if item.id == first.id {
+                return (.replaced(oldID: old.id.uuidString, isPinned: true,
+                                  favoriteNote: "备注", favoriteNoteUpdatedAt: nil), [pruned.id])
+            }
+            return (.inserted, [])
+        })
+        let published = expectation(description: "两次写入按队列顺序发布")
+        let observation = store.$items.sink { items in
+            if items.first?.id == second.id { published.fulfill() }
+        }
+        store.enqueueCapturedItem(first)
+        store.enqueueCapturedItem(second)
+        await fulfillment(of: [published], timeout: 3)
+        withExtendedLifetime(observation) {}
+        XCTAssertEqual(store.items.map(\.id), [second.id, first.id])
+        XCTAssertEqual(store.items.last?.favoriteNote, "备注")
+        XCTAssertEqual(store.items.last?.isPinned, true)
+        XCTAssertEqual(store.availableApps, ["Chrome", "Xcode"])
+    }
+
+    func testClearDiscardsUnpublishedWritesWithoutBlockingNewItems() async {
+        let old = ClipboardItem(content: "old", sourceFormat: .text, appName: "Safari")
+        let next = ClipboardItem(content: "new", sourceFormat: .text, appName: "Notes")
+        store = StoreManager(items: [])
+        let published = expectation(description: "清空后的复制正常发布")
+        let observation = store.$items.sink { items in
+            if items.first?.id == next.id { published.fulfill() }
+        }
+        store.enqueueCapturedItem(old)
+        XCTAssertTrue(store.clearAll())
+        store.enqueueCapturedItem(next)
+        await fulfillment(of: [published], timeout: 3)
+        withExtendedLifetime(observation) {}
+        XCTAssertEqual(store.items.map(\.id), [next.id])
+        XCTAssertEqual(store.availableApps, ["Notes"])
+    }
+
     // MARK: - availableApps
 
     func testAvailableAppsDedupedAndSorted() {

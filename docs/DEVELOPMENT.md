@@ -13,9 +13,9 @@
 
 ### SQLite 兼容静态库维护边界
 
-`Sources/CSQLCipher/libsqlcipher.a` 是随仓库提供的 SQLite 兼容引擎；新数据库保持明文，同时保留旧 SQLCipher 加密库迁移能力。日常 clone、编译和测试不需要重新生成此静态库，也不需要个人代理配置。
+`Sources/CSQLCipher/libsqlcipher.a` 是随仓库提供的 SQLite 兼容引擎，用于固定 FTS5 能力；应用只使用明文 SQLite。日常 clone、编译和测试不需要重新生成此静态库，也不需要个人代理配置。
 
-仓库目前没有经过核验的、可重现该二进制的独立构建任务。不要把历史构建命令当作已验证配方。更新前需要补齐源码版本与校验值、目标架构、SDK、编译标志和可重复运行的 mise 任务，并同步更新头文件；FTS5 和旧加密库 API 必须保留。更新后运行 `mise run check`，重点检查 FTS5 与旧库迁移测试。选择依据及这一维护代价见 [ADR-003](adr/003-vendored-sqlite-engine.md)。
+仓库目前没有经过核验的、可重现该二进制的独立构建任务。不要把历史构建命令当作已验证配方。更新前需要补齐源码版本与校验值、目标架构、SDK、编译标志和可重复运行的 mise 任务，并同步更新头文件；必须保留 FTS5 能力。更新后运行 `mise run check`，重点检查明文数据库、结构协调及 FTS5 测试。选择依据及这一维护代价见 [ADR-003](adr/003-vendored-sqlite-engine.md)。
 
 ## 快速部署开发版
 

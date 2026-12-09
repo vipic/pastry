@@ -136,8 +136,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
     /// 从当前数据中提取的去重 App 名称列表（供筛选 popover 使用）
     @Published private(set) var availableApps: [String] = []
 
-    @Published private(set) var stats = ClipboardStats(totalItems: 0, todayItems: 0,
-                                                         favoriteCount: 0, storageSizeKB: 0)
+    private var appCounts: [String: Int] = [:]
 
     @Published private(set) var naturalLanguageSearchState: NaturalLanguageSearchState = .idle
     @Published private(set) var naturalLanguageSearchSummary: NaturalLanguageSearchSummary?
@@ -236,6 +235,10 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
 
     // MARK: 防抖
 
+    private let historyWriteQueue = DispatchQueue(label: "com.nekutai.pastry.history-write", qos: .userInitiated)
+    private var historyGeneration = 0
+    private var enqueuedInsert = 0
+    private var reloadedThroughInsert = 0
     private var searchTask: Task<Void, Never>?
     private var missingFileCleanupTask: Task<Void, Never>?
     private var searchGeneration = 0
@@ -246,6 +249,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
     private let naturalLanguageSearchInterpreter: NaturalLanguageSearchInterpreting
     private let togglePinPersistence: (UUID) -> Bool
     private let setPinPersistence: (UUID, Bool) -> Bool
+    private let insertPersistence: @Sendable (ClipboardItem) -> (result: DatabaseManager.InsertResult, removedIDs: Set<UUID>)
     private let clearAllPersistence: () -> Bool
     private let clearClipboard: () -> Void
     private let updateLinkTitlePersistence: (UUID, String?) -> Void
@@ -261,6 +265,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         naturalLanguageSearchInterpreter = LocalNaturalLanguageSearchInterpreter.shared
         togglePinPersistence = { DatabaseManager.shared.togglePin(id: $0.uuidString) }
         setPinPersistence = { DatabaseManager.shared.setPin(id: $0.uuidString, pinned: $1) }
+        insertPersistence = { DatabaseManager.shared.insertWithRetentionChanges($0) }
         clearAllPersistence = { DatabaseManager.shared.clearAll() }
         clearClipboard = { PasteboardWriter.clearSystemClipboard() }
         updateLinkTitlePersistence = { id, linkTitle in
@@ -269,7 +274,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         loadRecent()
 
         ClipboardMonitor.shared.onNewItem = { [weak self] item in
-            self?.handleNewItem(item)
+            self?.enqueueCapturedItem(item)
         }
     }
 
@@ -278,6 +283,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         items: [ClipboardItem],
         togglePinPersistence: @escaping (UUID) -> Bool = { _ in true },
         setPinPersistence: @escaping (UUID, Bool) -> Bool = { _, _ in true },
+        insertPersistence: @escaping @Sendable (ClipboardItem) -> (DatabaseManager.InsertResult, Set<UUID>) = { _ in (.inserted, []) },
         clearAllPersistence: @escaping () -> Bool = { true },
         clearClipboard: @escaping () -> Void = {},
         updateLinkTitlePersistence: @escaping (UUID, String?) -> Void = { _, _ in },
@@ -287,6 +293,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         self.naturalLanguageSearchInterpreter = naturalLanguageSearchInterpreter
         self.togglePinPersistence = togglePinPersistence
         self.setPinPersistence = setPinPersistence
+        self.insertPersistence = insertPersistence
         self.clearAllPersistence = clearAllPersistence
         self.clearClipboard = clearClipboard
         self.updateLinkTitlePersistence = updateLinkTitlePersistence
@@ -299,7 +306,11 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
 
     func start() {
         ClipboardMonitor.shared.start()
-        refreshStats()
+        Task.detached(priority: .utility) {
+            while !Task.isCancelled, DatabaseManager.shared.migrateLegacyDedupKeyBatch() {
+                try? await Task.sleep(for: .milliseconds(15))
+            }
+        }
         Task {
             await LocalSemanticSearchEngine.shared.setEnabled(
                 AppleIntelligencePreference.isEnabled,
@@ -310,10 +321,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         // 低频定时器兜底：保留策略每 10 分钟执行；失效文件清理在其中按 24 小时节流。
         let retentionTimer = Timer(timeInterval: 600, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                await Task.detached(priority: .utility) {
-                    DatabaseManager.shared.enforceHistoryRetention()
-                }.value
-                self?.refreshStats()
+                self?.enqueueHistoryRetention()
                 self?.runMissingFileCleanupIfNeeded()
             }
         }
@@ -351,7 +359,6 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
             )
             guard removed > 0 else { return }
             loadRecent()
-            refreshStats()
             diagnosticsLog.info(
                 "每日失效文件记录清理完成",
                 event: "store.missing_file_cleanup.completed",
@@ -517,6 +524,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
                 continue
             }
             items.removeAll { $0.id == id }
+            adjustAppCount(item.appName, by: -1)
             deletedIds.insert(id)
             if item.isPinned { deletedFavorite = true }
         }
@@ -527,7 +535,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
 
         monitor?.resume()
         performSearchImmediate()
-        refreshAvailableApps()
+        publishAvailableApps()
 
         if !deletedIds.isEmpty {
             DeveloperDiagnostics.record(DiagnosticsEvent.delete)
@@ -545,13 +553,25 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         let monitor = usesDatabaseSearch ? ClipboardMonitor.shared : nil
         monitor?.suspend()
         defer { monitor?.resume() }
-        guard clearAllPersistence() else {
+        // 清空排在已提交到写队列的复制之后；禁止旧回调或未完成的快照复活历史。
+        let cleared = usesDatabaseSearch
+            ? historyWriteQueue.sync { DatabaseManager.shared.clearAll() }
+            : clearAllPersistence()
+        guard cleared else {
             diagnosticsLog.error("清空历史失败", event: "store.clear_all.persistence_failed")
             return false
         }
+        historyGeneration += 1
+        monitor?.discardPendingCaptures()
+        searchTask?.cancel()
+        searchGeneration += 1
+        naturalLanguageSearchGeneration += 1
+        if naturalLanguageSearchState == .searching { naturalLanguageSearchState = .idle }
+        insertAnimation = nil
         items.removeAll()
         filteredItems.removeAll()
-        refreshStats()
+        appCounts.removeAll()
+        publishAvailableApps()
         clearClipboard()
         DeveloperDiagnostics.record(DiagnosticsEvent.clearAll)
         return true
@@ -595,7 +615,6 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
 
     func refresh() {
         loadRecent()
-        refreshStats()
     }
 
     func performNaturalLanguageSearch() async {
@@ -722,20 +741,54 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         enforce()
         guard reloadFromDatabase else { return }
         loadRecent()
-        refreshStats()
     }
 
     // MARK: - 内部
 
-    private func handleNewItem(_ item: ClipboardItem) {
-        let result = DatabaseManager.shared.insert(item)
+    func enqueueCapturedItem(_ item: ClipboardItem) {
+        let generation = historyGeneration
+        enqueuedInsert += 1
+        let sequence = enqueuedInsert
+        let persist = insertPersistence
+        historyWriteQueue.async { [weak self] in
+            autoreleasepool {
+                let change = persist(item)
+                let listItem = Self.listItem(for: item, result: change.result)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, historyGeneration == generation else { return }
+                    if sequence > reloadedThroughInsert {
+                        applyHistoryWrite(listItem, removedIDs: change.removedIDs)
+                    }
+                    if usesDatabaseSearch, listItem != nil, !change.removedIDs.contains(item.id) {
+                        Task { await LocalSemanticSearchEngine.shared.index(item) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func enqueueHistoryRetention() {
+        let generation = historyGeneration
+        historyWriteQueue.async { [weak self] in
+            let removed = DatabaseManager.shared.enforceHistoryRetention()
+            guard !removed.isEmpty else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, historyGeneration == generation else { return }
+                applyHistoryWrite(nil, removedIDs: removed)
+            }
+        }
+    }
+
+    private nonisolated static func listItem(
+        for item: ClipboardItem, result: DatabaseManager.InsertResult
+    ) -> (item: ClipboardItem, oldID: UUID?)? {
         var isPinned = item.isPinned
         var favoriteNote = item.favoriteNote
         var favoriteNoteUpdatedAt = item.favoriteNoteUpdatedAt
         var replacedOldID: UUID?
         switch result {
         case .skippedDuplicate, .skipped:
-            return
+            return nil
         case .replaced(let oldID, let preservedPinned, let preservedNote, let preservedNoteAt):
             replacedOldID = UUID(uuidString: oldID)
             isPinned = preservedPinned
@@ -745,16 +798,10 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
             break
         }
 
-        Task {
-            await LocalSemanticSearchEngine.shared.index(item)
-        }
-
-        // 文本列表项截断到 listContentCharacterLimit；文件路径完整保留以维持多文件和书签的逐项对应。
+        // 与数据库列表投影一致：长正文截断，原始富文本数据只从数据库按需获取。
         let keepsFullContent = item.sourceFormat == .fileURL || item.sourceFormat == .image
         let contentLimit = DatabaseManager.listContentCharacterLimit
-        let truncatedContent = keepsFullContent || item.content.count <= contentLimit
-            ? item.content
-            : String(item.content.prefix(contentLimit))
+        let truncatedContent = keepsFullContent ? item.content : String(item.content.prefix(contentLimit))
         let listItem = ClipboardItem(
             id: item.id, timestamp: item.timestamp,
             content: truncatedContent, sourceFormat: item.sourceFormat, tags: item.tags,
@@ -762,13 +809,26 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
             textAnnotation: item.textAnnotation,
             linkTitle: item.linkTitle,
             segmentsJSON: item.segmentsJSON,
-            rawFormatData: item.rawFormatData, rawFormatType: item.rawFormatType,
             fileBookmarks: item.fileBookmarks,
             displayCount: item.displayCount, isPinned: isPinned,
             favoriteNote: favoriteNote,
             favoriteNoteUpdatedAt: favoriteNoteUpdatedAt
         )
 
+        return (listItem, replacedOldID)
+    }
+
+    private func applyHistoryWrite(_ write: (item: ClipboardItem, oldID: UUID?)?, removedIDs: Set<UUID>) {
+        guard let write, !removedIDs.contains(write.item.id) else {
+            var removals = removedIDs
+            if let oldID = write?.oldID { removals.insert(oldID) }
+            guard !removals.isEmpty else { return }
+            removeHistoryItems(removals)
+            performSearchImmediate()
+            publishAvailableApps()
+            return
+        }
+        let (listItem, replacedOldID) = write
         // 入场：只让「被挤到的」卡片位移；置顶项之后的卡片保持不动。
         let visibleBefore = filteredItems
         let animation: ClipboardInsertAnimation
@@ -787,10 +847,11 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
             )
         }
 
-        if let replacedOldID {
-            items.removeAll { $0.id == replacedOldID }
-        }
+        var removals = removedIDs
+        if let replacedOldID { removals.insert(replacedOldID) }
+        removeHistoryItems(removals)
         items.insert(listItem, at: 0)
+        adjustAppCount(listItem.appName, by: 1)
 
         if !hasActiveFilters {
             filteredItems = items
@@ -810,12 +871,24 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
             }
         }
 
-        refreshStats()
-        refreshAvailableApps()
+        publishAvailableApps()
+    }
+
+    private func removeHistoryItems(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        var removedApps: [String] = []
+        items.removeAll { item in
+            guard ids.contains(item.id) else { return false }
+            if let name = item.appName { removedApps.append(name) }
+            return true
+        }
+        for name in removedApps { adjustAppCount(name, by: -1) }
     }
 
     private func loadRecent() {
-        items = DatabaseManager.shared.recent(limit: HistoryRetentionPolicy.current.maxItems)
+        let limit = HistoryRetentionPolicy.current.maxItems
+        items = historyWriteQueue.sync { DatabaseManager.shared.recent(limit: limit) }
+        reloadedThroughInsert = enqueuedInsert
         performSearchImmediate()
         refreshAvailableApps()
     }
@@ -956,8 +1029,20 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
     }
 
     private func refreshAvailableApps() {
-        let apps = Set(items.compactMap { $0.appName }.filter { $0 != "Finder" && $0 != "loginwindow" })
-        availableApps = apps.sorted()
+        appCounts.removeAll(keepingCapacity: true)
+        for item in items { adjustAppCount(item.appName, by: 1) }
+        publishAvailableApps()
+    }
+
+    private func adjustAppCount(_ name: String?, by delta: Int) {
+        guard let name, name != "Finder", name != "loginwindow" else { return }
+        let count = appCounts[name, default: 0] + delta
+        if count > 0 { appCounts[name] = count } else { appCounts.removeValue(forKey: name) }
+    }
+
+    private func publishAvailableApps() {
+        guard appCounts.count != availableApps.count || availableApps.contains(where: { appCounts[$0] == nil }) else { return }
+        availableApps = appCounts.keys.sorted()
     }
 
     private static func makeNaturalLanguageSearchSummary(
@@ -999,7 +1084,4 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         )
     }
 
-    private func refreshStats() {
-        stats = DatabaseManager.shared.stats()
-    }
 }

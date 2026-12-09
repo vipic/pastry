@@ -72,7 +72,8 @@ enum ClipboardItemPreviewBuilder {
             .appendingPathComponent("pastry_preview_\(UUID().uuidString.prefix(8)).\(ext)")
         let fullContent = DatabaseManager.shared.loadFullContent(id: item.id) ?? item.content
 
-        if item.sourceFormat == .rtf, let rawData = item.rawFormatData {
+        if item.sourceFormat == .rtf,
+           let rawData = item.rawFormatData ?? DatabaseManager.shared.loadRawFormatData(id: item.id).data {
             try? rawData.write(to: tmpFile)
         } else {
             try? fullContent.write(to: tmpFile, atomically: true, encoding: .utf8)

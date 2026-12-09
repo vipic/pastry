@@ -8,6 +8,24 @@ final class LinkPreviewLoaderTests: XCTestCase {
 
     // MARK: - og 元数据提取
 
+    func testPreviewUsesFirstNonemptyMetadataAndImagePriority() {
+        let html = """
+        <title>Fallback</title>
+        <meta property="og:title" content="">
+        <meta name="og:title" content="First">
+        <meta property="og:title" content="Second">
+        <meta property="og:description" content="Summary">
+        <meta name="twitter:image" content="/twitter.png">
+        <meta property="og:image" content="/preferred.png">
+        <img src="/fallback.png">
+        """
+        let url = URL(string: "https://example.com/article")!
+        let preview = LinkPreviewLoader.shared.parsePreview(from: html, url: url)
+        XCTAssertEqual(preview.title, "First")
+        XCTAssertEqual(preview.description, "Summary")
+        XCTAssertEqual(preview.imageURL, "https://example.com/preferred.png")
+    }
+
     func testOGTitleStandard() {
         let html = "<meta property=\"og:title\" content=\"测试标题\">"
         let result = LinkPreviewLoader.extractMetaForTesting(from: html, tag: "og:title")

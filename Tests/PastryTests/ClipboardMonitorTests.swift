@@ -107,6 +107,20 @@ final class ClipboardMonitorTests: XCTestCase {
         XCTAssertTrue(item?.tags.isURL ?? false, "HTML 中只有 URL 文本时应展示为链接卡片")
     }
 
+    func testHTMLUsesSuppliedPlainTextAndStillRetainsRichPayload() throws {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let html = Data("<p>HTML text</p><img src=\"https://example.com/image.png\">".utf8)
+        pb.declareTypes([.html, .string], owner: nil)
+        XCTAssertTrue(pb.setData(html, forType: .html))
+        XCTAssertTrue(pb.setString("producer plain text", forType: .string))
+
+        let item = try XCTUnwrap(ClipboardMonitor.readHTMLForTesting(from: pb))
+        XCTAssertEqual(item.content, "producer plain text")
+        XCTAssertEqual(item.rawFormatData, html)
+        XCTAssertEqual(item.imageURLs, ["https://example.com/image.png"])
+    }
+
     func testRTFBilibiliURLIsTaggedAsLink() throws {
         let url = "https://www.bilibili.com/v/popular/rank/ent"
         let attr = NSAttributedString(string: url)

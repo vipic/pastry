@@ -1,4 +1,6 @@
 import CSQLCipher
+import CryptoKit
+import Darwin
 import Foundation
 import OSLog
 
@@ -23,6 +25,7 @@ final class DatabaseManager {
     private var lastKeyTime: Date = .distantPast
     private var insertionsSinceRetentionCleanup = 0
     private var retentionCleanupInterval = 25
+    private var hasLegacyDedupKeys = false
     static var maxHistoryItemsForTesting: Int {
         HistoryRetentionPolicy.defaultMaxItems
     }
@@ -33,8 +36,7 @@ final class DatabaseManager {
         AppDirectories.ensureDirectory(dir, logCategory: "database")
 
         dbPath = dir.appendingPathComponent("clips.db").path
-        guard LegacyEncryptedDatabaseMigrator(dbPath: dbPath, log: log).migrateIfNeeded() else { return }
-        openDatabase()
+        guard openDatabase() else { return }
         createTables()
         reconcileSchema()
         // 启动时立即执行一次保留策略清理，避免闲置期间旧数据越过保留期而不清理
@@ -48,16 +50,17 @@ final class DatabaseManager {
     }
 
     /// 测试专用：使用临时数据库，不污染生产数据。
-    init(dbPath: String, migrationFileManager: FileManager = .default) {
+    init(dbPath: String) {
         self.dbPath = dbPath
-        guard LegacyEncryptedDatabaseMigrator(dbPath: dbPath, log: log, fileManager: migrationFileManager).migrateIfNeeded() else { return }
-        openDatabase()
+        guard openDatabase() else { return }
         createTables()
         reconcileSchema()
     }
 
     /// 测试专用：控制插入时保留策略清理频率。
     func setRetentionCleanupIntervalForTesting(_ interval: Int) {
+        lock.lock()
+        defer { lock.unlock() }
         retentionCleanupInterval = max(1, interval)
         insertionsSinceRetentionCleanup = 0
     }
@@ -70,27 +73,31 @@ final class DatabaseManager {
 
     // MARK: - 数据库操作
 
-    private func openDatabase() {
-        if sqlite3_open(dbPath, &db) != SQLITE_OK {
+    private func openDatabase() -> Bool {
+        let opened = sqlite3_open(dbPath, &db)
+        // sqlite3_open 可能接受不可读的已有文件；开启 WAL 或写入结构前先验证可读。
+        let readable = opened == SQLITE_OK ? sqlite3_exec(db, "PRAGMA schema_version;", nil, nil, nil) : opened
+        guard readable == SQLITE_OK else {
             diagnosticsLog.error(
-                "无法打开数据库",
+                "无法读取 SQLite 数据库，保留原文件",
                 event: "database.open.failed",
-                metadata: ["error": lastError]
+                metadata: ["result_code": String(readable)]
             )
-            log.error("无法打开数据库")
+            if let db { sqlite3_close_v2(db) }
             db = nil
-        } else {
-            // 开启 WAL 模式，提升并发性能
-            execute("PRAGMA journal_mode=WAL")
-            execute("PRAGMA synchronous=NORMAL")
-            execute("PRAGMA cache_size=-8000")  // 8MB 缓存
-            diagnosticsLog.info(
-                "数据库已打开",
-                event: "database.open.succeeded",
-                metadata: ["storage": "plaintext"]
-            )
-            log.info("数据库已打开")
+            return false
         }
+
+        // 开启 WAL 模式，提升并发性能。
+        execute("PRAGMA journal_mode=WAL")
+        execute("PRAGMA synchronous=NORMAL")
+        execute("PRAGMA cache_size=-8000")  // 8MB 缓存
+        diagnosticsLog.info(
+            "数据库已打开",
+            event: "database.open.succeeded",
+            metadata: ["storage": "plaintext"]
+        )
+        return true
     }
 
     private static let clipColumnAdditions: [(name: String, definition: String)] = [
@@ -137,24 +144,11 @@ final class DatabaseManager {
         CREATE INDEX IF NOT EXISTS idx_clips_timestamp ON clips(timestamp DESC);
         CREATE INDEX IF NOT EXISTS idx_clips_favorite ON clips(is_favorite) WHERE is_favorite = 1;
         CREATE INDEX IF NOT EXISTS idx_clips_type ON clips(content_type);
-        """
-
-        // 安全网触发器：超过 50000 条时强制裁剪（仅非收藏，收藏项永远保留）
-        let cleanupTrigger = """
-        CREATE TRIGGER IF NOT EXISTS trg_cleanup_old
-        AFTER INSERT ON clips
-        BEGIN
-            DELETE FROM clips WHERE is_favorite = 0 AND rowid IN (
-                SELECT rowid FROM clips WHERE is_favorite = 0
-                ORDER BY timestamp ASC
-                LIMIT MAX(0, (SELECT COUNT(*) FROM clips WHERE is_favorite = 0) - 50000)
-            );
-        END;
+        CREATE INDEX IF NOT EXISTS idx_clips_retention ON clips(timestamp DESC) WHERE is_favorite = 0;
         """
 
         _ = execute(clipsSQL)
         _ = execute(idxSQL)
-        _ = execute(cleanupTrigger)
         log.info("数据库表初始化完成")
     }
 
@@ -229,6 +223,10 @@ final class DatabaseManager {
         } else {
             _ = execute("CREATE INDEX IF NOT EXISTS idx_clips_dedup ON clips(dedup_key);")
         }
+
+        // 旧库不会因为取消 CREATE TRIGGER 而自动移除旧的逐条 COUNT。
+        _ = execute("DROP TRIGGER IF EXISTS trg_cleanup_old;")
+        hasLegacyDedupKeys = scalarInt("SELECT EXISTS(SELECT 1 FROM clips WHERE \(Self.legacyDedupPredicate));") != 0
 
         _ = execute(Self.semanticIndexTableSQL)
         _ = execute(Self.semanticDeleteTriggerSQL)
@@ -325,7 +323,7 @@ final class DatabaseManager {
     """
     private static let ftsUpdateTriggerSQL = """
     CREATE TRIGGER IF NOT EXISTS trg_clips_fts_update
-    AFTER UPDATE ON clips
+    AFTER UPDATE OF content, link_title, favorite_note ON clips
     BEGIN
         INSERT INTO clips_fts(clips_fts, rowid, content, link_title, favorite_note)
         VALUES('delete', old.rowid, old.content, old.link_title, old.favorite_note);
@@ -389,11 +387,91 @@ final class DatabaseManager {
 
     /// 插入新项（去重）。重复内容会删除旧记录并置顶（新时间戳 + 新来源），
     /// 但保留旧记录的收藏标记与备注。
-    @discardableResult
-    func insert(_ item: ClipboardItem) -> InsertResult {
+    // 旧键以格式名开头；用索引范围识别已经转换的键，兼容部分完成的迁移。
+    private static let legacyDedupPredicate = "dedup_key < 'sha256:' OR dedup_key >= 'sha256;'"
+
+    private static func digestDedupKey(_ parts: [String]) -> String {
+        var hasher = SHA256()
+        for var part in parts {
+            // 旧 SQLite 绑定以首个 NUL 为界；保留现有持久化去重等价关系。
+            let ended = part.withUTF8 { bytes in
+                guard let start = bytes.baseAddress, !bytes.isEmpty else { return false }
+                let terminator = memchr(start, 0, bytes.count)
+                let length = terminator.map { start.distance(to: $0.assumingMemoryBound(to: UInt8.self)) } ?? bytes.count
+                hasher.update(bufferPointer: UnsafeRawBufferPointer(start: start, count: length))
+                return terminator != nil
+            }
+            if ended { break }
+        }
+        let hex = Array("0123456789abcdef".utf8)
+        return "sha256:" + String(decoding: hasher.finalize().flatMap {
+            [hex[Int($0 >> 4)], hex[Int($0 & 0xf)]]
+        }, as: UTF8.self)
+    }
+
+    /// 每批独立提交，失败时保留旧键，读写继续兼容旧格式；下次启动重试。
+    func migrateLegacyDedupKeyBatch() -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        let key = item.dedupKey
+        guard hasLegacyDedupKeys else { return false }
+
+        var rowCount = 0
+        let succeeded = runSchemaTransaction("dedup-digest-backfill") {
+            var reader: OpaquePointer?
+            let sql = "SELECT rowid, dedup_key FROM clips WHERE \(Self.legacyDedupPredicate) LIMIT 16;"
+            guard sqlite3_prepare_v2(db, sql, -1, &reader, nil) == SQLITE_OK else { return false }
+            var rows: [(Int64, String)] = []
+            var rc = sqlite3_step(reader)
+            while rc == SQLITE_ROW {
+                let rowID = sqlite3_column_int64(reader, 0)
+                let key = String(cString: sqlite3_column_text(reader, 1))
+                rows.append((rowID, Self.digestDedupKey([key])))
+                rc = sqlite3_step(reader)
+            }
+            sqlite3_finalize(reader)
+            guard rc == SQLITE_DONE else { return false }
+            rowCount = rows.count
+            guard !rows.isEmpty else { return true }
+
+            var writer: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "UPDATE clips SET dedup_key = ? WHERE rowid = ?;", -1, &writer, nil) == SQLITE_OK
+            else { return false }
+            defer { sqlite3_finalize(writer) }
+            for (rowID, key) in rows {
+                let result = key.withCString { bytes -> Int32 in
+                    guard sqlite3_bind_text(writer, 1, bytes, -1, nil) == SQLITE_OK,
+                          sqlite3_bind_int64(writer, 2, rowID) == SQLITE_OK else { return SQLITE_ERROR }
+                    let code = sqlite3_step(writer)
+                    sqlite3_reset(writer)
+                    sqlite3_clear_bindings(writer)
+                    return code
+                }
+                guard result == SQLITE_DONE else { return false }
+            }
+            return true
+        }
+        guard succeeded else { return false }
+        hasLegacyDedupKeys = rowCount == 16
+        return hasLegacyDedupKeys
+    }
+
+    @discardableResult
+    func insert(_ item: ClipboardItem) -> InsertResult {
+        insertWithRetentionChanges(item).result
+    }
+
+    func insertWithRetentionChanges(_ item: ClipboardItem) -> (result: InsertResult, removedIDs: Set<UUID>) {
+        var removedIDs: Set<UUID> = []
+        let result = insert(item, removedIDs: &removedIDs)
+        return (result, removedIDs)
+    }
+
+    private func insert(_ item: ClipboardItem, removedIDs: inout Set<UUID>) -> InsertResult {
+        let imageURLs = item.imageURLs
+        let keyParts = item.dedupKeyParts(imageURLs: imageURLs)
+        let key = Self.digestDedupKey(keyParts)
+        lock.lock()
+        defer { lock.unlock() }
         let now = Date()
 
         // 跨历史去重：查找相同 dedupKey 的旧记录（含收藏字段）
@@ -405,10 +483,15 @@ final class DatabaseManager {
         SELECT id, is_favorite, favorite_note, favorite_note_updated_at
         FROM clips WHERE dedup_key = ? LIMIT 1;
         """
-        var findStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, findSQL, -1, &findStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(findStmt, 1, (key as NSString).utf8String, -1, nil)
-            if sqlite3_step(findStmt) == SQLITE_ROW {
+        func lookup(_ candidate: String) -> Bool {
+            var findStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, findSQL, -1, &findStmt, nil) == SQLITE_OK else { return false }
+            defer { sqlite3_finalize(findStmt) }
+            return candidate.withCString { bytes in
+                guard sqlite3_bind_text(findStmt, 1, bytes, -1, nil) == SQLITE_OK else { return false }
+                let code = sqlite3_step(findStmt)
+                if code == SQLITE_DONE { return true }
+                guard code == SQLITE_ROW else { return false }
                 oldID = String(cString: sqlite3_column_text(findStmt, 0))
                 // 旧记录已收藏则保留；新项若本身带收藏（极少）也 OR 保留
                 if sqlite3_column_int(findStmt, 1) != 0 {
@@ -426,20 +509,34 @@ final class DatabaseManager {
                         preservedNoteUpdatedAt = oldUpdated
                     }
                 }
+                return true
             }
-            sqlite3_finalize(findStmt)
+        }
+        guard lookup(key), oldID != nil || !hasLegacyDedupKeys || lookup(keyParts.joined()) else {
+            diagnosticsLog.error("无法查询剪贴板去重键，未写入记录", event: "database.clip_insert.lookup_failed")
+            return .skipped
         }
 
-        // 有旧记录 → 删除后重新插入（更新时间戳 + 来源）
-        if let old = oldID {
-            _ = delete(id: old)
-        } else if key == lastKey, now.timeIntervalSince(lastKeyTime) < 5 {
-            // 5 秒内同 key 且无历史记录 → 真正的快速重复，跳过
+        if oldID == nil, key == lastKey, now.timeIntervalSince(lastKeyTime) < 5 {
             return .skippedDuplicate
+        }
+        let previousKey = lastKey
+        var needsRollback = false
+        defer {
+            if needsRollback {
+                _ = execute("ROLLBACK;")
+                lastKey = previousKey
+            }
+        }
+        // 去重替换是一个原子操作，失败时保留旧历史、收藏和索引。
+        if let oldID {
+            guard execute("BEGIN IMMEDIATE;") else { return .skipped }
+            needsRollback = true
+            guard delete(id: oldID) else { return .skipped }
         }
 
         let sql = """
-        INSERT OR IGNORE INTO clips (id, timestamp, content, content_type, app_name, text_annotation, image_urls, segments, is_favorite, display_count, is_handoff, raw_format_data, raw_format_type, is_url, dedup_key, link_title, favorite_note, favorite_note_updated_at, file_bookmarks)
+        INSERT INTO clips (id, timestamp, content, content_type, app_name, text_annotation, image_urls, segments, is_favorite, display_count, is_handoff, raw_format_data, raw_format_type, is_url, dedup_key, link_title, favorite_note, favorite_note_updated_at, file_bookmarks)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """
 
@@ -454,56 +551,32 @@ final class DatabaseManager {
             return .skipped
         }
 
-        sqlite3_bind_text(stmt, 1, (item.id.uuidString as NSString).utf8String, -1, nil)
-        sqlite3_bind_double(stmt, 2, item.timestamp.timeIntervalSince1970)
-        sqlite3_bind_text(stmt, 3, (item.content as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 4, (item.sourceFormat.storageKey as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 5, (item.appName as NSString?)?.utf8String ?? nil, -1, nil)
-        sqlite3_bind_text(stmt, 6, (item.textAnnotation as NSString?)?.utf8String ?? nil, -1, nil)
-        let imageURLsJSON = item.imageURLs.flatMap { try? JSONEncoder().encode($0) }.flatMap { String(data: $0, encoding: .utf8) }
-        sqlite3_bind_text(stmt, 7, (imageURLsJSON as NSString?)?.utf8String ?? nil, -1, nil)
-        sqlite3_bind_text(stmt, 8, (item.segmentsJSON as NSString?)?.utf8String ?? nil, -1, nil)
-        sqlite3_bind_int(stmt, 9, preservedPinned ? 1 : 0)
-        sqlite3_bind_int(stmt, 10, Int32(item.displayCount))
-        sqlite3_bind_int(stmt, 11, item.isHandoff ? 1 : 0)
-        if let rawData = item.rawFormatData {
-            _ = rawData.withUnsafeBytes { ptr in
-                sqlite3_bind_blob(stmt, 12, ptr.baseAddress, Int32(rawData.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
-            }
-        } else {
-            sqlite3_bind_null(stmt, 12)
+        let copied = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        func text(_ index: Int32, _ value: String?) -> Int32 {
+            guard let value else { return sqlite3_bind_null(stmt, index) }
+            return value.withCString { sqlite3_bind_text(stmt, index, $0, -1, copied) }
         }
-        if let rawType = item.rawFormatType {
-            sqlite3_bind_text(stmt, 13, (rawType as NSString).utf8String, -1, nil)
-        } else {
-            sqlite3_bind_null(stmt, 13)
+        func blob(_ index: Int32, _ value: Data?) -> Int32 {
+            guard let value else { return sqlite3_bind_null(stmt, index) }
+            return value.withUnsafeBytes { sqlite3_bind_blob64(stmt, index, $0.baseAddress, UInt64($0.count), copied) }
         }
-        sqlite3_bind_int(stmt, 14, item.tags.isURL ? 1 : 0)
-        sqlite3_bind_text(stmt, 15, (key as NSString).utf8String, -1, nil)
-        if let lt = item.linkTitle {
-            sqlite3_bind_text(stmt, 16, (lt as NSString).utf8String, -1, nil)
-        } else {
-            sqlite3_bind_null(stmt, 16)
+        let imageURLsJSON = imageURLs.flatMap { try? JSONEncoder().encode($0) }.flatMap { String(data: $0, encoding: .utf8) }
+        let bookmarkData = item.fileBookmarks.flatMap { try? JSONEncoder().encode($0) }
+        // 只借用长正文，直至执行和释放语句，避免为它额外分配一份绑定副本。
+        let rc = item.content.withCString { content -> Int32 in
+            defer { sqlite3_finalize(stmt) }
+            let bindings = [
+                text(1, item.id.uuidString), sqlite3_bind_double(stmt, 2, item.timestamp.timeIntervalSince1970),
+                sqlite3_bind_text(stmt, 3, content, -1, nil), text(4, item.sourceFormat.storageKey),
+                text(5, item.appName), text(6, item.textAnnotation), text(7, imageURLsJSON), text(8, item.segmentsJSON),
+                sqlite3_bind_int(stmt, 9, preservedPinned ? 1 : 0), sqlite3_bind_int64(stmt, 10, Int64(item.displayCount)),
+                sqlite3_bind_int(stmt, 11, item.isHandoff ? 1 : 0), blob(12, item.rawFormatData), text(13, item.rawFormatType),
+                sqlite3_bind_int(stmt, 14, item.tags.isURL ? 1 : 0), text(15, key), text(16, item.linkTitle), text(17, preservedNote),
+                preservedNoteUpdatedAt.map { sqlite3_bind_double(stmt, 18, $0.timeIntervalSince1970) } ?? sqlite3_bind_null(stmt, 18),
+                blob(19, bookmarkData)
+            ]
+            return bindings.first(where: { $0 != SQLITE_OK }) ?? sqlite3_step(stmt)
         }
-        if let note = preservedNote {
-            sqlite3_bind_text(stmt, 17, (note as NSString).utf8String, -1, nil)
-        } else {
-            sqlite3_bind_null(stmt, 17)
-        }
-        if let updatedAt = preservedNoteUpdatedAt {
-            sqlite3_bind_double(stmt, 18, updatedAt.timeIntervalSince1970)
-        } else {
-            sqlite3_bind_null(stmt, 18)
-        }
-        if let bookmarks = item.fileBookmarks,
-           let bookmarkData = try? JSONEncoder().encode(bookmarks) {
-            bindBlob(bookmarkData, to: stmt, index: 19)
-        } else {
-            sqlite3_bind_null(stmt, 19)
-        }
-
-        let rc = sqlite3_step(stmt)
-        sqlite3_finalize(stmt)
 
         guard rc == SQLITE_DONE else {
             diagnosticsLog.error(
@@ -514,13 +587,11 @@ final class DatabaseManager {
             return .skipped
         }
 
-        // FTS 由 AFTER INSERT 触发器自动同步；保留策略在插入已提交后另开一个事务执行。
-        // COMMIT 失败必须回滚，否则连接停在已开启的写事务里，后续 BEGIN IMMEDIATE 全部失败。
-        _ = execute("BEGIN IMMEDIATE;")
-        enforceHistoryRetentionIfNeeded()
-        if !execute("COMMIT;") {
-            _ = execute("ROLLBACK;")
+        if needsRollback {
+            guard execute("COMMIT;") else { return .skipped }
+            needsRollback = false
         }
+        removedIDs = enforceHistoryRetentionIfNeeded()
 
         // 更新去重缓存
         lastKey = key
@@ -538,53 +609,49 @@ final class DatabaseManager {
     }
 
     /// 插入热路径上节流执行历史保留策略，避免每次复制都触发 DELETE 查询。
-    private func enforceHistoryRetentionIfNeeded() {
+    private func enforceHistoryRetentionIfNeeded() -> Set<UUID> {
         insertionsSinceRetentionCleanup += 1
-        guard insertionsSinceRetentionCleanup >= retentionCleanupInterval else { return }
-        insertionsSinceRetentionCleanup = 0
-        enforceHistoryRetention()
+        guard insertionsSinceRetentionCleanup >= retentionCleanupInterval else { return [] }
+        return enforceHistoryRetention()
     }
 
-    /// 自动淘汰过期或超出容量的非收藏记录，收藏项不计入上限。
-    func enforceHistoryRetention(policy: HistoryRetentionPolicy = .current) {
+    /// 自动淘汰过期或超出容量的非收藏记录；仅发布已提交的删除 ID。
+    @discardableResult
+    func enforceHistoryRetention(policy: HistoryRetentionPolicy = .current) -> Set<UUID> {
         lock.lock()
         defer { lock.unlock() }
-
-        if policy.maxAgeDays > 0 {
-            let cutoff = Date().addingTimeInterval(-Double(policy.maxAgeDays) * 86_400).timeIntervalSince1970
-            let ageSQL = "DELETE FROM clips WHERE is_favorite = 0 AND timestamp < ?;"
-            var ageStmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, ageSQL, -1, &ageStmt, nil) == SQLITE_OK {
-                sqlite3_bind_double(ageStmt, 1, cutoff)
-                if sqlite3_step(ageStmt) != SQLITE_DONE {
-                    log.error("历史周期清理执行失败: \(self.lastError)")
+        var removed: Set<UUID> = []
+        let succeeded = runSchemaTransaction("history-retention") {
+            func collect(_ sql: String, bind: (OpaquePointer?) -> Int32) -> Bool {
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+                defer { sqlite3_finalize(stmt) }
+                guard bind(stmt) == SQLITE_OK else { return false }
+                var rc = sqlite3_step(stmt)
+                while rc == SQLITE_ROW {
+                    if let id = sqlite3_column_text(stmt, 0), let uuid = UUID(uuidString: String(cString: id)) {
+                        removed.insert(uuid)
+                    }
+                    rc = sqlite3_step(stmt)
                 }
-                sqlite3_finalize(ageStmt)
-            } else {
-                log.error("历史周期清理 prepare 失败: \(self.lastError)")
+                return rc == SQLITE_DONE
             }
+            if policy.maxAgeDays > 0 {
+                let cutoff = Date().addingTimeInterval(-Double(policy.maxAgeDays) * 86_400).timeIntervalSince1970
+                guard collect("DELETE FROM clips WHERE is_favorite = 0 AND timestamp < ? RETURNING id;", bind: {
+                    sqlite3_bind_double($0, 1, cutoff)
+                }) else { return false }
+            }
+            let countSQL = """
+            DELETE FROM clips WHERE is_favorite = 0 AND rowid IN (
+                SELECT rowid FROM clips WHERE is_favorite = 0 ORDER BY timestamp DESC LIMIT -1 OFFSET ?
+            ) RETURNING id;
+            """
+            return collect(countSQL) { sqlite3_bind_int($0, 1, Int32(policy.maxItems)) }
         }
-
-        let countSQL = """
-        DELETE FROM clips
-        WHERE is_favorite = 0
-          AND id IN (
-              SELECT id FROM clips
-              WHERE is_favorite = 0
-              ORDER BY timestamp DESC
-              LIMIT -1 OFFSET ?
-          );
-        """
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, countSQL, -1, &stmt, nil) == SQLITE_OK else {
-            log.error("历史记录淘汰 prepare 失败: \(self.lastError)")
-            return
-        }
-        sqlite3_bind_int(stmt, 1, Int32(policy.maxItems))
-        if sqlite3_step(stmt) != SQLITE_DONE {
-            log.error("历史记录淘汰执行失败: \(self.lastError)")
-        }
-        sqlite3_finalize(stmt)
+        guard succeeded else { return [] }
+        insertionsSinceRetentionCleanup = 0
+        return removed
     }
 
     /// 删除所有路径当前都不存在的非收藏文件类记录。

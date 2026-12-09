@@ -4,7 +4,6 @@
   "Core/FileLocationResolver.swift": 95,
   "Core/ImageCacheManager.swift": 75,
   "Persistence/DatabaseManager.swift": 80,
-  "Persistence/LegacyEncryptedDatabaseMigrator.swift": 80,
   "Persistence/StoreManager.swift": 50,
   "UI/ClipboardDisplayMode.swift": 95,
   "UI/OverlayInteractionModel.swift": 90,

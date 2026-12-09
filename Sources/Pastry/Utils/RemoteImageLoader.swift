@@ -2,24 +2,27 @@ import Cocoa
 
 // MARK: - 远程图片加载器
 // 异步拉取 HTML 中引用的远程图片，NSCache 内存缓存
-final class RemoteImageLoader {
-    nonisolated(unsafe) static let shared = RemoteImageLoader()
+final class RemoteImageLoader: @unchecked Sendable {
+    static let shared = RemoteImageLoader()
 
     private let diagnosticsLog = PastryLogger(category: "remote-image")
 
     private let cache = NSCache<NSString, NSImage>()
+    private let decodeQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.nekutai.pastry.remote-thumbnail-decode"
+        queue.qualityOfService = .utility
+        queue.maxConcurrentOperationCount = 2
+        return queue
+    }()
     private init() {
         cache.countLimit = 100
         cache.totalCostLimit = 20 * 1024 * 1024  // 20 MB
     }
 
-    /// 同步查缓存
-    func cached(for urlString: String) -> NSImage? {
-        cache.object(forKey: urlString as NSString)
-    }
-
-    /// 异步拉取（缓存命中直接回调，未命中网络请求）
-    func load(urlString: String, completion: @escaping (NSImage?) -> Void) {
+    /// 异步拉取（缓存命中直接回调，未命中网络请求）。
+    @MainActor
+    func load(urlString: String, completion: @escaping @MainActor @Sendable (NSImage?) -> Void) {
         guard NetworkAccessPolicy.isLinkPreviewEnabled else {
             completion(nil)
             return
@@ -52,8 +55,7 @@ final class RemoteImageLoader {
             guard NetworkAccessPolicy.responseWithinLimit(response, maxBytes: NetworkAccessPolicy.maxImageBytes),
                   let data = data,
                   data.count <= NetworkAccessPolicy.maxImageBytes,
-                  error == nil,
-                  let image = NSImage(data: data)
+                  error == nil
             else {
                 let nsError = error as NSError?
                 self.diagnosticsLog.warning(
@@ -69,9 +71,15 @@ final class RemoteImageLoader {
                 DispatchQueue.main.async { completion(nil) }
                 return
             }
-            // 缓存开销 = 数据字节数
-            self.cache.setObject(image, forKey: key, cost: data.count)
-            DispatchQueue.main.async { completion(image) }
+            self.decodeQueue.addOperation {
+                let thumbnail = autoreleasepool { PreviewImageDecoder.thumbnail(from: data) }
+                if let thumbnail {
+                    self.cache.setObject(thumbnail.image, forKey: urlString as NSString, cost: thumbnail.cost)
+                } else {
+                    self.diagnosticsLog.warning("无法解码远程缩略图", event: "remote_image.decode.failed")
+                }
+                DispatchQueue.main.async { completion(thumbnail?.image) }
+            }
         }
     }
 }

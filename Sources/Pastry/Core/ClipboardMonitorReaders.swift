@@ -4,17 +4,30 @@ extension ClipboardMonitor {
     // MARK: - 各格式读取器
 
     func readText(from pb: NSPasteboard, appName: String?, isHandoff: Bool = false) -> ClipboardItem? {
-        // 标准纯文本
-        if let text = pb.string(forType: .string), !text.isEmpty {
-            let isURL = isPlainURL(text)
-            return ClipboardItem(content: text, sourceFormat: .text, tags: ContentTags(isURL: isURL), appName: appName, isHandoff: isHandoff)
+        Self.textSnapshot(from: pb).flatMap { makeTextItem(from: $0, appName: appName, isHandoff: isHandoff) }
+    }
+
+    enum TextSnapshot: Sendable {
+        case string(String)
+        case tencent(Data)
+
+        var text: String? {
+            switch self {
+            case .string(let value): value
+            case .tencent(let data): ClipboardMonitor.decodeTencentText(data)
+            }
         }
-        // 微信/QQ 自定义富文本（TencentAttributeStringType plist）
-        if let text = readTencentText(from: pb), !text.isEmpty {
-            let isURL = isPlainURL(text)
-            return ClipboardItem(content: text, sourceFormat: .text, tags: ContentTags(isURL: isURL), appName: appName, isHandoff: isHandoff)
-        }
-        return nil
+    }
+
+    static func textSnapshot(from pb: NSPasteboard) -> TextSnapshot? {
+        if let text = pb.string(forType: .string), !text.isEmpty { return .string(text) }
+        return pb.data(forType: tencentType).map(TextSnapshot.tencent)
+    }
+
+    func makeTextItem(from snapshot: TextSnapshot, appName: String?, isHandoff: Bool) -> ClipboardItem? {
+        guard let text = snapshot.text else { return nil }
+        return ClipboardItem(content: text, sourceFormat: .text, tags: ContentTags(isURL: isPlainURL(text)),
+                             appName: appName, isHandoff: isHandoff)
     }
 
     /// 检测纯文本是否为 URL（http/https），用于回退到 readText 时将链接归为 .url 类型
@@ -28,10 +41,10 @@ extension ClipboardMonitor {
     }
 
     /// 微信/QQ 剪贴板自定义类型：二进制 plist 数组，元素含 TencentElementType(11=文本) + TencentElementValue
-    private func readTencentText(from pb: NSPasteboard) -> String? {
-        let tencentType = NSPasteboard.PasteboardType("TencentAttributeStringType")
-        guard let data = pb.data(forType: tencentType),
-              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [[String: Any]]
+    private static let tencentType = NSPasteboard.PasteboardType("TencentAttributeStringType")
+
+    private static func decodeTencentText(_ data: Data) -> String? {
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [[String: Any]]
         else { return nil }
         let texts = plist.compactMap { dict -> String? in
             guard let type = dict["TencentElementType"] as? Int, type == 11,
@@ -69,13 +82,17 @@ extension ClipboardMonitor {
         guard let data = pb.data(forType: .html),
               let html = String(data: data, encoding: .utf8)
         else { return nil }
-        return readHTMLData(data, html: html, sourceURL: readChromiumSourceURL(from: pb), appName: appName, isHandoff: isHandoff)
+        return readHTMLData(data, html: html, sourceURL: readChromiumSourceURL(from: pb), appName: appName,
+                            isHandoff: isHandoff, plainText: Self.textSnapshot(from: pb)?.text)
     }
 
-    func readHTMLData(_ data: Data, html: String, sourceURL: URL?, appName: String?, isHandoff: Bool = false) -> ClipboardItem? {
-        // 提取纯文本
-        var content: String
-        if let attr = try? NSAttributedString(
+    func readHTMLData(_ data: Data, html: String, sourceURL: URL?, appName: String?,
+                      isHandoff: Bool = false, plainText: String? = nil) -> ClipboardItem? {
+        // 浏览器提供纯文本时直接使用，避免走 AppKit HTML 导入；原始 HTML 和图文段仍保留。
+        let content: String
+        if let plainText, !plainText.isEmpty {
+            content = plainText
+        } else if let attr = try? NSAttributedString(
             data: data,
             options: [.documentType: NSAttributedString.DocumentType.html],
             documentAttributes: nil) {
@@ -204,16 +221,7 @@ extension ClipboardMonitor {
         return text
     }
 
-    /// 仅读取剪贴板图片数据和 NSImage（主线程安全，轻量操作）。
-    /// 缩略图生成、编码和磁盘写入已移至后台队列。
-    func readImageData(from pb: NSPasteboard) -> (NSImage, Data)? {
-        guard let data = pb.data(forType: .png) ?? pb.data(forType: .tiff),
-              let image = NSImage(data: data)
-        else { return nil }
-        return (image, data)
-    }
-
-    func readFileURLs(from pb: NSPasteboard, appName: String?, isHandoff: Bool = false) -> ClipboardItem? {
+    static func explicitFilePaths(from pb: NSPasteboard) -> [String]? {
         var paths: [String] = []
 
         // 1. NSFilenamesPboardType：Finder / NSPasteboard 多文件写入的标准格式
@@ -233,17 +241,15 @@ extension ClipboardMonitor {
             }
         }
 
-        // 3. 回退：readObjects(forClasses:)（向后兼容）
-        if paths.isEmpty {
-            guard let urls = pb.readObjects(forClasses: [NSURL.self], options: nil) as? [URL],
-                  !urls.isEmpty
-            else { return nil }
-            let fileURLs = urls.filter { $0.isFileURL }
-            guard !fileURLs.isEmpty else { return nil }
-            paths = fileURLs.map(\.path)
-        }
+        return paths.isEmpty ? nil : paths
+    }
 
-        guard !paths.isEmpty else { return nil }
+    /// Finder 明确路径缺失时，文件和网页 URL 共用一次 AppKit 兼容读取。
+    static func pastedURLs(from pb: NSPasteboard) -> [URL] {
+        pb.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] ?? []
+    }
+
+    static func makeFileItem(paths: [String], appName: String?, isHandoff: Bool) -> ClipboardItem {
         let content = paths.joined(separator: "\n")
         let fileBookmarks = FileLocationResolver.makeBookmarks(for: paths)
 
@@ -271,23 +277,11 @@ extension ClipboardMonitor {
         )
     }
 
-    /// 检测剪贴板中的 URL 链接（http/https），优于纯文本捕获
-    func readURL(from pb: NSPasteboard, appName: String?, isHandoff: Bool = false) -> ClipboardItem? {
-        // 先用 NSURL 类读取，只保留 http/https 的远程 URL
-        guard let urls = pb.readObjects(forClasses: [NSURL.self], options: nil) as? [URL],
-              !urls.isEmpty
-        else { return nil }
-        let webURLs = urls.filter { $0.scheme == "http" || $0.scheme == "https" }
-        guard !webURLs.isEmpty else { return nil }
-        let urlStrings = webURLs.map(\.absoluteString).joined(separator: "\n")
-        return ClipboardItem(content: urlStrings, sourceFormat: .text, tags: ContentTags(isURL: true), appName: appName, isHandoff: isHandoff)
-    }
-
     // MARK: - 测试入口
 
     /// 供单元测试使用的 TencentAttributeStringType 解析入口
     static func readTencentTextForTesting(from pb: NSPasteboard) -> String? {
-        shared.readTencentText(from: pb)
+        pb.data(forType: tencentType).flatMap(decodeTencentText)
     }
 
     static func extractOrderedSegmentsForTesting(from html: String, sourceURL: URL?) -> [ContentSegment] {
@@ -295,11 +289,15 @@ extension ClipboardMonitor {
     }
 
     static func readFileURLsForTesting(from pb: NSPasteboard) -> ClipboardItem? {
-        shared.readFileURLs(from: pb, appName: "TestApp")
+        let paths = explicitFilePaths(from: pb) ?? pastedURLs(from: pb).filter(\.isFileURL).map(\.path)
+        guard !paths.isEmpty else { return nil }
+        return makeFileItem(paths: paths, appName: "TestApp", isHandoff: false)
     }
 
     static func readImageDataForTesting(from pb: NSPasteboard) -> (NSImage, Data)? {
-        shared.readImageData(from: pb)
+        guard let data = pb.data(forType: .png) ?? pb.data(forType: .tiff),
+              let image = NSImage(data: data) else { return nil }
+        return (image, data)
     }
 
     static func readTextForTesting(from pb: NSPasteboard) -> ClipboardItem? {

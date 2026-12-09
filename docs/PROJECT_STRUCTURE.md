@@ -18,7 +18,7 @@ Pastry/
 │
 ├── Sources/
 │   ├── CSQLCipher/
-│   │   ├── libsqlcipher.a            # vendored SQLite 兼容静态库（含 FTS5 / 旧库迁移）
+│   │   ├── libsqlcipher.a            # vendored SQLite 兼容静态库（含 FTS5）
 │   │   └── include/
 │   │       ├── module.modulemap      # SwiftPM C 模块定义
 │   │       ├── shim.c                # C 模块最小编译单元
@@ -42,7 +42,6 @@ Pastry/
 │       │
 │       ├── Persistence/
 │       │   ├── DatabaseManager.swift         # SQLite CRUD、FTS5、统计和保留清理
-│       │   ├── LegacyEncryptedDatabaseMigrator.swift # 旧加密库一次性转为明文 SQLite
 │       │   └── StoreManager.swift            # SwiftUI 主状态、搜索、筛选和删除桥接
 │       │
 │       ├── Resources/
@@ -109,6 +108,7 @@ Pastry/
 │           ├── HistoryRetentionPolicy.swift  # 历史容量与保留周期规则
 │           ├── NetworkAccessPolicy.swift     # HTTPS、内网和响应大小安全策略
 │           ├── RemoteImageLoader.swift       # 远程图片下载和内存缓存
+│           ├── PreviewImageDecoder.swift     # 卡片缩略图降采样与解码成本
 │           ├── BoundedRemoteResourceLoader.swift # 重定向与流式响应安全检查
 │           ├── PasteboardWriter.swift        # 各格式写回系统剪贴板
 │           ├── DragPayloadBuilder.swift      # 单选和多选拖拽载荷
@@ -142,6 +142,7 @@ Pastry/
 │       ├── DragPayloadBuilderTests.swift              # 文本、URL 和文件载荷
 │       ├── FTSQueryBuilderTests.swift                 # FTS5 查询转义
 │       ├── FilePreviewTests.swift                     # 文件预览和多文件行为
+│       ├── HistoryPerformanceTests.swift              # 可选的隔离历史数据库基准
 │       ├── HotkeyUtilsTests.swift                     # 修饰键转换、匹配和配置更新
 │       ├── ImageCacheManagerTests.swift               # 图片缓存和淘汰
 │       ├── L10nTests.swift                            # 本地化 key 和降级

@@ -87,7 +87,7 @@ enum ContentSegment: Codable, Equatable {
 // MARK: - 核心数据模型
 struct ClipboardItem: Identifiable, Codable, Hashable {
     let id: UUID
-    let timestamp: Date
+    var timestamp: Date
     let content: String         // 文本内容 / 图片缓存路径 / 文件URL拼接
     let sourceFormat: SourceFormat
     let tags: ContentTags
@@ -171,16 +171,16 @@ struct ClipboardItem: Identifiable, Codable, Hashable {
         self.favoriteNoteUpdatedAt = favoriteNoteUpdatedAt
     }
 
-    /// 去重用的内容摘要（文本类格式统一前缀，文件/图片保留独立类型）
-    var dedupKey: String {
+    /// 历史明文键，仅用于旧库兼容；新写入对同一组字段流式计算摘要。
+    var dedupKey: String { dedupKeyParts(imageURLs: imageURLs).joined() }
+
+    func dedupKeyParts(imageURLs: [String]?) -> [String] {
         let typePrefix: String = switch sourceFormat {
         case .text, .rtf, .html: "text"
         default: sourceFormat.storageKey
         }
-        let segSig = segmentsJSON ?? "nil"
-        // 只取前 64 字符避免超长 key
-        let segPreview = segSig.count > 64 ? String(segSig.prefix(64)) : segSig
-        return "\(typePrefix):\(content):\(textAnnotation ?? ""):\(imageURLs?.joined(separator: ",") ?? ""):\(segPreview)"
+        let segPreview = String((segmentsJSON ?? "nil").prefix(64))
+        return [typePrefix, ":", content, ":", textAnnotation ?? "", ":", imageURLs?.joined(separator: ",") ?? "", ":", segPreview]
     }
 }
 

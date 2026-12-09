@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 import Quartz
 
 // MARK: - 链接预览加载器
-final class LinkPreviewLoader {
-    nonisolated(unsafe) static let shared = LinkPreviewLoader()
+final class LinkPreviewLoader: @unchecked Sendable {
+    static let shared = LinkPreviewLoader()
 
     struct Preview {
         let title: String
@@ -35,6 +35,20 @@ final class LinkPreviewLoader {
         }
     }()
 
+    private static let attributeRegex = try? NSRegularExpression(
+        pattern: #"([\w:-]+)\s*=\s*(["'])(.*?)\2"#,
+        options: [.caseInsensitive, .dotMatchesLineSeparators]
+    )
+    private static let widthRegex = try? NSRegularExpression(pattern: "[?&/]w=(\\d{3,4})", options: .caseInsensitive)
+
+    private let parsingQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.nekutai.pastry.link-preview-parse"
+        queue.qualityOfService = .utility
+        queue.maxConcurrentOperationCount = 2
+        return queue
+    }()
+
     private init() {}
 
     /// 同步查询缓存（不发起网络请求）
@@ -42,7 +56,8 @@ final class LinkPreviewLoader {
         cache.object(forKey: key as NSString)?.preview
     }
 
-    func load(url: URL, completion: @escaping (Preview?) -> Void) {
+    @MainActor
+    func load(url: URL, completion: @escaping @MainActor @Sendable (Preview?) -> Void) {
         guard NetworkAccessPolicy.isLinkPreviewEnabled else {
             DispatchQueue.main.async { completion(nil) }
             return
@@ -63,53 +78,53 @@ final class LinkPreviewLoader {
         ) { [weak self] data, response, _ in
             guard let self,
                   NetworkAccessPolicy.responseWithinLimit(response, maxBytes: NetworkAccessPolicy.maxHTMLBytes),
-                  let data = data,
-                  data.count <= NetworkAccessPolicy.maxHTMLBytes,
-                  let html = String(data: data, encoding: .utf8)
+                  let data, data.count <= NetworkAccessPolicy.maxHTMLBytes
             else { DispatchQueue.main.async { completion(nil) }; return }
-            let title = self.previewTitle(from: html)
-            let description = self.extractMeta(from: html, tag: "og:description")
-            let imageURL = self.extractPreviewImageMeta(from: html).flatMap { src in
-                self.resolveImageURL(src: src, baseURL: url)
-            } ?? self.extractLinkImage(from: html, baseURL: url)
-                ?? self.extractBestImage(from: html, baseURL: url)
-            let preview = Preview(
-                title: title ?? "",
-                description: description,
-                imageURL: imageURL,
-                host: url.host ?? ""
-            )
-            self.cache.setObject(PreviewWrapper(preview), forKey: key as NSString)
-            DispatchQueue.main.async { completion(preview) }
+            self.parsingQueue.addOperation {
+                let preview = autoreleasepool { () -> Preview? in
+                    guard let html = String(data: data, encoding: .utf8) else { return nil }
+                    return self.parsePreview(from: html, url: url)
+                }
+                if let preview { self.cache.setObject(PreviewWrapper(preview), forKey: key as NSString) }
+                DispatchQueue.main.async { completion(preview) }
+            }
         }
     }
 
     // MARK: - HTML 元数据提取
 
     func previewTitle(from html: String) -> String? {
-        extractMeta(from: html, tag: "og:title") ?? extractTitleTag(from: html) ?? extractMeta(from: html, tag: "og:site_name")
+        previewTitle(from: html, metadata: metadata(from: html))
     }
 
-    private func extractMeta(from html: String, tag: String) -> String? {
-        let target = tag.lowercased()
+    private func previewTitle(from html: String, metadata: [String: String]) -> String? {
+        metadata["og:title"] ?? extractTitleTag(from: html) ?? metadata["og:site_name"]
+    }
+
+    func parsePreview(from html: String, url: URL) -> Preview {
+        let metadata = metadata(from: html)
+        let imageURL = extractPreviewImageMeta(from: metadata).flatMap { resolveImageURL(src: $0, baseURL: url) }
+            ?? extractLinkImage(from: html, baseURL: url)
+            ?? extractBestImage(from: html, baseURL: url)
+        return Preview(title: previewTitle(from: html, metadata: metadata) ?? "",
+                       description: metadata["og:description"], imageURL: imageURL, host: url.host ?? "")
+    }
+
+    private func metadata(from html: String) -> [String: String] {
+        var metadata: [String: String] = [:]
         for metaTag in htmlTags(named: "meta", from: html) {
             let attrs = extractAttributes(from: metaTag)
             guard let content = attrs["content"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !content.isEmpty
-            else { continue }
-
-            if attrs["property"]?.lowercased() == target || attrs["name"]?.lowercased() == target {
-                return content
-            }
-            if target.hasPrefix("itemprop:"),
-               attrs["itemprop"]?.lowercased() == String(target.dropFirst("itemprop:".count)) {
-                return content
+                  !content.isEmpty else { continue }
+            let keys = [attrs["property"], attrs["name"], attrs["itemprop"].map { "itemprop:" + $0 }]
+            for key in keys.compactMap({ $0?.lowercased() }) where metadata[key] == nil {
+                metadata[key] = content
             }
         }
-        return nil
+        return metadata
     }
 
-    private func extractPreviewImageMeta(from html: String) -> String? {
+    private func extractPreviewImageMeta(from metadata: [String: String]) -> String? {
         let imageTags = [
             "og:image",
             "og:image:url",
@@ -118,12 +133,7 @@ final class LinkPreviewLoader {
             "twitter:image:src",
             "itemprop:image",
         ]
-        for tag in imageTags {
-            if let value = extractMeta(from: html, tag: tag) {
-                return value
-            }
-        }
-        return nil
+        return imageTags.lazy.compactMap { metadata[$0] }.first
     }
 
     private func extractLinkImage(from html: String, baseURL: URL) -> String? {
@@ -175,7 +185,7 @@ final class LinkPreviewLoader {
 
     /// og:image 缺失时的降级方案：语义排序选择最佳内容图片
     private func extractBestImage(from html: String, baseURL: URL) -> String? {
-        let matches = htmlTags(named: "img", from: html)
+        let matches = htmlTags(named: "img", from: html, limit: 30)
 
         struct Candidate {
             let src: String
@@ -184,8 +194,13 @@ final class LinkPreviewLoader {
         }
         var candidates: [Candidate] = []
 
-        for (index, tag) in matches.prefix(30).enumerated() {
-            guard let src = extractImageSource(from: tag) else { continue }
+        var fallbackSource: String?
+        for (index, tag) in matches.enumerated() {
+            let attrs = extractAttributes(from: tag)
+            guard let src = extractImageSource(attributes: attrs) else { continue }
+            if fallbackSource == nil { fallbackSource = src }
+            let width = attrs["width"].flatMap(Int.init) ?? 0
+            let height = attrs["height"].flatMap(Int.init) ?? 0
 
             let lower = src.lowercased()
             let lowerTag = tag.lowercased()
@@ -194,7 +209,7 @@ final class LinkPreviewLoader {
             if isHardNoiseImage(src: lower, tag: lowerTag) { continue }
 
             // 尺寸过滤：跳过明确的小图标
-            if isSmallIcon(tag: tag) { continue }
+            if isSmallIcon(width: width, height: height) { continue }
 
             // 打分
             var score = 0
@@ -215,10 +230,10 @@ final class LinkPreviewLoader {
             score += noisePenalty(src: lower, tag: lowerTag)
 
             // 尺寸加分
-            score += sizeScore(from: tag)
+            score += sizeScore(from: tag, width: width, height: height)
 
             // alt 文本非空加分（说明是内容图）
-            if let alt = extractAttr(from: tag, attr: "alt"), !alt.trimmingCharacters(in: .whitespaces).isEmpty {
+            if let alt = attrs["alt"], !alt.trimmingCharacters(in: .whitespaces).isEmpty {
                 let lt = alt.lowercased()
                 if !lt.contains("logo") && !lt.contains("icon") && !lt.contains("home") {
                     score += 5
@@ -239,30 +254,25 @@ final class LinkPreviewLoader {
         }
 
         // 全部被过滤：降级取前 30 个中第一个可解析的非 dataURI 图片，仍支持 lazy/srcset。
-        for tag in matches.prefix(30) {
-            guard let src = extractImageSource(from: tag) else { continue }
-            return resolveImageURL(src: src, baseURL: baseURL)
-        }
-
-        return nil
+        return fallbackSource.flatMap { resolveImageURL(src: $0, baseURL: baseURL) }
     }
 
     // MARK: - 图片语义分析辅助
 
-    private func htmlTags(named name: String, from html: String) -> [String] {
+    private func htmlTags(named name: String, from html: String, limit: Int = .max) -> [String] {
         guard let regex = Self.htmlTagRegexes[name] else { return [] }
         let range = NSRange(html.startIndex..., in: html)
-        return regex.matches(in: html, range: range).compactMap { match in
-            guard let tagRange = Range(match.range, in: html) else { return nil }
-            return String(html[tagRange])
+        var tags: [String] = []
+        regex.enumerateMatches(in: html, range: range) { match, _, stop in
+            guard let match, let tagRange = Range(match.range, in: html) else { return }
+            tags.append(String(html[tagRange]))
+            if tags.count == limit { stop.pointee = true }
         }
+        return tags
     }
 
     private func extractAttributes(from tag: String) -> [String: String] {
-        guard let regex = try? NSRegularExpression(
-            pattern: #"([\w:-]+)\s*=\s*(["'])(.*?)\2"#,
-            options: [.caseInsensitive, .dotMatchesLineSeparators]
-        ) else { return [:] }
+        guard let regex = Self.attributeRegex else { return [:] }
         let range = NSRange(tag.startIndex..., in: tag)
         var attrs: [String: String] = [:]
         for match in regex.matches(in: tag, range: range) {
@@ -274,8 +284,7 @@ final class LinkPreviewLoader {
         return attrs
     }
 
-    private func extractImageSource(from tag: String) -> String? {
-        let attrs = extractAttributes(from: tag)
+    private func extractImageSource(attributes attrs: [String: String]) -> String? {
 
         if let src = cleanedSource(attrs["src"]), !src.hasPrefix("data:") {
             return src
@@ -332,11 +341,6 @@ final class LinkPreviewLoader {
         }.first?.src
     }
 
-    /// 从标签提取指定属性值
-    private func extractAttr(from tag: String, attr: String) -> String? {
-        extractAttributes(from: tag)[attr.lowercased()]
-    }
-
     /// 是否为明确无内容价值的噪音图片（追踪像素等）
     private func isHardNoiseImage(src: String, tag: String) -> Bool {
         let hardNoisePatterns = [
@@ -369,9 +373,7 @@ final class LinkPreviewLoader {
     }
 
     /// 是否为明确的小图标（宽高都很小）
-    private func isSmallIcon(tag: String) -> Bool {
-        let width = extractAttr(from: tag, attr: "width").flatMap(Int.init) ?? 0
-        let height = extractAttr(from: tag, attr: "height").flatMap(Int.init) ?? 0
+    private func isSmallIcon(width: Int, height: Int) -> Bool {
         if width > 0 && height > 0 {
             if width <= 2 || height <= 2 { return true }
             return width < 100 && height < 100
@@ -380,18 +382,15 @@ final class LinkPreviewLoader {
     }
 
     /// 根据标签尺寸估算得分
-    private func sizeScore(from tag: String) -> Int {
-        var w = 0, h = 0
-        if let ws = extractAttr(from: tag, attr: "width"), let v = Int(ws) { w = v }
-        if let hs = extractAttr(from: tag, attr: "height"), let v = Int(hs) { h = v }
-        if w > 0 && h > 0 {
-            let area = w * h
+    private func sizeScore(from tag: String, width: Int, height: Int) -> Int {
+        if width > 0 && height > 0 {
+            let area = min(width, 500_000) * min(height, 500_000)
             if area >= 500_000 { return 15 }      // ≥ 1000×500
             if area >= 200_000 { return 10 }      // ≥ 500×400
             if area >= 80_000  { return 5 }       // ≥ 400×200
         }
         // 从 URL 参数推测（如 ?w=1200 或 /1200x800）
-        if let wRegex = try? NSRegularExpression(pattern: "[?&/]w=(\\d{3,4})", options: .caseInsensitive) {
+        if let wRegex = Self.widthRegex {
             let nsTag = tag as NSString
             let range = NSRange(location: 0, length: nsTag.length)
             if let m = wRegex.firstMatch(in: tag, range: range),
@@ -401,16 +400,10 @@ final class LinkPreviewLoader {
         return 0
     }
 
-    // MARK: — 向后兼容
-
-    private func extractTitle(from html: String) -> String? {
-        extractTitleTag(from: html) ?? extractMeta(from: html, tag: "og:title")
-    }
-
     // MARK: — 测试入口
 
     static func extractMetaForTesting(from html: String, tag: String) -> String? {
-        shared.extractMeta(from: html, tag: tag)
+        shared.metadata(from: html)[tag.lowercased()]
     }
 
     static func extractBestImageForTesting(from html: String, baseURL: URL?) -> String? {
