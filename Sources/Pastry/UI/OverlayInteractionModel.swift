@@ -99,12 +99,17 @@ enum OverlayInteractionModel {
         return allItems.filter { selectedIds.contains($0.id) }
     }
 
-    /// 可见列表 ID 序列变化时（删除 / 搜索 / 筛选 / 新条目），应重新默认选中第一张。
-    static func shouldReselectFirstAfterVisibleIdsChange(
-        oldIds: [UUID],
-        newIds: [UUID]
-    ) -> Bool {
-        oldIds != newIds
+    /// 单卡删除后优先落在原顺序中的后一张，尾项删除时向前找。
+    static func selectionIndexAfterDeletion(
+        deletedID: UUID,
+        previousIDs: [UUID],
+        remainingIDs: [UUID]
+    ) -> Int? {
+        guard let deletedIndex = previousIDs.firstIndex(of: deletedID), !remainingIDs.isEmpty else { return nil }
+        let indices = Dictionary(uniqueKeysWithValues: remainingIDs.enumerated().map { ($1, $0) })
+        return previousIDs.dropFirst(deletedIndex + 1).lazy.compactMap { indices[$0] }.first
+            ?? previousIDs.prefix(deletedIndex).reversed().lazy.compactMap { indices[$0] }.first
+            ?? remainingIDs.startIndex
     }
 
     /// 搜索计数徽标的等宽占位串，避免 `10→9` 时宽度收缩导致布局抖动。

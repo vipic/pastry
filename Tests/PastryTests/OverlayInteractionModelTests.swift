@@ -410,37 +410,27 @@ final class OverlayInteractionModelTests: XCTestCase {
         )
     }
 
-    func testShouldReselectFirstWhenVisibleIdsChange() {
-        let a = UUID()
-        let b = UUID()
-        let c = UUID()
-        XCTAssertTrue(
-            OverlayInteractionModel.shouldReselectFirstAfterVisibleIdsChange(
-                oldIds: [a, b, c],
-                newIds: [b, c]
-            ),
-            "删除后列表 ID 变化应重新选中第一张"
-        )
-        XCTAssertTrue(
-            OverlayInteractionModel.shouldReselectFirstAfterVisibleIdsChange(
-                oldIds: [a, b, c],
-                newIds: [a, c]
-            ),
-            "搜索/筛选结果变化应重新选中第一张"
-        )
-        XCTAssertFalse(
-            OverlayInteractionModel.shouldReselectFirstAfterVisibleIdsChange(
-                oldIds: [a, b, c],
-                newIds: [a, b, c]
-            ),
-            "ID 序列不变时不应打断当前键盘选择"
-        )
-        XCTAssertTrue(
-            OverlayInteractionModel.shouldReselectFirstAfterVisibleIdsChange(
-                oldIds: [],
-                newIds: [a]
-            )
-        )
+    func testSingleDeletionSelectsNextSurvivingCardInPreviousOrder() {
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        XCTAssertEqual(OverlayInteractionModel.selectionIndexAfterDeletion(
+            deletedID: b, previousIDs: [a, b, c, d], remainingIDs: [a, c, d]
+        ), 1)
+        XCTAssertEqual(OverlayInteractionModel.selectionIndexAfterDeletion(
+            deletedID: b, previousIDs: [a, b, c, d], remainingIDs: [d, a]
+        ), 0)
+    }
+
+    func testSingleDeletionAtEndFallsBackToPreviousCardOrClearsSelection() {
+        let a = UUID(), b = UUID(), c = UUID()
+        XCTAssertEqual(OverlayInteractionModel.selectionIndexAfterDeletion(
+            deletedID: c, previousIDs: [a, b, c], remainingIDs: [a, b]
+        ), 1)
+        XCTAssertNil(OverlayInteractionModel.selectionIndexAfterDeletion(
+            deletedID: a, previousIDs: [a], remainingIDs: []
+        ))
+        XCTAssertEqual(OverlayInteractionModel.selectionIndexAfterDeletion(
+            deletedID: b, previousIDs: [b], remainingIDs: [c]
+        ), 0)
     }
 
     func testCommandBadgesFollowCurrentViewportAfterScrolling() {

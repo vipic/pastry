@@ -489,14 +489,16 @@ struct ClipboardCardView: View {
     // MARK: - 打开文件
 
     /// 可打开的 URL（文件路径或文本中的 URL）。多文件时返回第一个存在的文件，全缺失返回 nil。
-    var openableURL: URL? {
+    var openableURL: URL? { Self.openableURL(for: item) }
+
+    static func openableURL(for item: ClipboardItem) -> URL? {
         switch item.sourceFormat {
         case .fileURL:
             return FileLocationResolver.existingURLs(for: item).first
         case .image:
-            return imageOpenableURL
+            return imageOpenableURL(for: item)
         case .text, .rtf, .html:
-            return detectedLink
+            return detectedLink(in: item)
         }
     }
 
@@ -1246,18 +1248,15 @@ struct ClipboardCardView: View {
         return "\(host)/\(path)"
     }
 
-    private var detectedLink: URL? {
+    private var detectedLink: URL? { Self.detectedLink(in: item) }
+
+    private static func detectedLink(in item: ClipboardItem) -> URL? {
         let trimmed = item.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let url = URL(string: trimmed), let s = url.scheme, ["http", "https"].contains(s.lowercased()) { return upgradeToHTTPS(url) }
+        if let url = URL(string: trimmed), let s = url.scheme, ["http", "https"].contains(s.lowercased()) { return DisplayMode.upgradeToHTTPS(url) }
         if let d = Self.linkDetector,
            let m = d.firstMatch(in: item.content, range: NSRange(item.content.startIndex..., in: item.content)),
-           let url = m.url, let s = url.scheme, ["http", "https"].contains(s.lowercased()) { return upgradeToHTTPS(url) }
+           let url = m.url, let s = url.scheme, ["http", "https"].contains(s.lowercased()) { return DisplayMode.upgradeToHTTPS(url) }
         return nil
-    }
-
-    /// NSDataDetector 返回 http:// 裸域名时升级为 https://，避免重定向和不必要的 HTTP 请求
-    private func upgradeToHTTPS(_ url: URL) -> URL {
-        DisplayMode.upgradeToHTTPS(url)
     }
 
     /// 链接预览：缓存优先，body 求值时同步读取，零帧延迟
@@ -1310,7 +1309,9 @@ struct ClipboardCardView: View {
         return fileURLs.filter { !missingFileURLs.contains($0) }
     }
 
-    private var imageOpenableURL: URL? {
+    private var imageOpenableURL: URL? { Self.imageOpenableURL(for: item) }
+
+    private static func imageOpenableURL(for item: ClipboardItem) -> URL? {
         if item.fileBookmarks != nil,
            let movedURL = FileLocationResolver.existingURLs(for: item).first {
             return movedURL

@@ -71,6 +71,7 @@ struct HelpView: View {
                 shortcutRow("⏎", L10n["help.shortcut.paste_selected"])
                 shortcutRow("␣", L10n["help.shortcut.preview_cursor"])
                 shortcutRow("⌘ C", L10n["help.shortcut.copy_selected"])
+                shortcutRow("⌘ O", L10n["help.shortcut.open_item"])
                 shortcutRow("⌘ P", L10n["help.shortcut.toggle_favorite"])
                 shortcutRow("⌘ ⇧ P", L10n["help.shortcut.toggle_favorites_tab"])
                 shortcutRow("⌫", L10n["help.shortcut.delete_selected"])

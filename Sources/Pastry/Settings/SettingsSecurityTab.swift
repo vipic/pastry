@@ -69,8 +69,9 @@ extension SettingsSceneView {
         }
         .scrollContentBackground(.hidden)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear {
-            excludedBundleIDs = UserDefaults.standard.stringArray(forKey: UserDefaultsKeys.excludedBundleIDs) ?? []
+        .onAppear { reloadExcludedApps() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: UserDefaults.standard)) { _ in
+            reloadExcludedApps()
         }
     }
 
@@ -179,17 +180,12 @@ extension SettingsSceneView {
     // MARK: - 排除应用数据
 
     func addExcludedApp() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true; panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false; panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = L10n["settings.excluded_add"]
-        panel.begin { response in
-            guard response == .OK, let url = panel.url,
-                  let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { return }
-            var current = UserDefaults.standard.stringArray(forKey: UserDefaultsKeys.excludedBundleIDs) ?? []
-            if !current.contains(id) { current.append(id); UserDefaults.standard.set(current, forKey: UserDefaultsKeys.excludedBundleIDs); excludedBundleIDs = current }
-        }
+        ExcludedAppPicker.present()
+    }
+
+    private func reloadExcludedApps() {
+        let current = UserDefaults.standard.stringArray(forKey: UserDefaultsKeys.excludedBundleIDs) ?? []
+        if excludedBundleIDs != current { excludedBundleIDs = current }
     }
 
     func removeExcludedApp(_ bundleID: String) {
@@ -223,4 +219,30 @@ extension SettingsSceneView {
         return bundleID
     }
 
+}
+
+@MainActor
+enum ExcludedAppPicker {
+    static func present() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = L10n["settings.excluded_add"]
+        NSApp.activate()
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            guard let id = Bundle(url: url)?.bundleIdentifier else {
+                SoundFeedback.invalidAction()
+                return
+            }
+            let key = UserDefaultsKeys.excludedBundleIDs
+            var current = UserDefaults.standard.stringArray(forKey: key) ?? []
+            guard !current.contains(id) else { return }
+            current.append(id)
+            UserDefaults.standard.set(current, forKey: key)
+        }
+    }
 }

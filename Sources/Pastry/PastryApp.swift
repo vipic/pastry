@@ -36,8 +36,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
     private var onboardingStep: OnboardingStep?
     private var onboardingKeyMonitor: Any?
-    private var onboardingOverlayHandoff: OnboardingOverlayHandoff?
-    private var shouldOpenOverlayAfterOnboarding = false
     private let diagnosticsLog = PastryLogger(category: "app")
 
     override init() {
@@ -198,6 +196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        let frontmostApp = NSWorkspace.shared.frontmostApplication
+        let pasteTarget = frontmostApp?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            ? nil : frontmostApp
         OverlayPanelManager.shared.hide()
         let window = NSWindow(
             contentRect: NSRect(
@@ -220,15 +221,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.isReleasedWhenClosed = false
         onboardingStep = .welcome
-        shouldOpenOverlayAfterOnboarding = false
         window.contentView = NSHostingView(
             rootView: OnboardingView(
                 onStepChange: { [weak self] step in
                     self?.onboardingStep = step
                 },
-                onFinish: { [weak self, weak window] openOverlay in
-                    self?.shouldOpenOverlayAfterOnboarding = openOverlay
+                onFinish: { [weak window] openOverlay in
                     window?.close()
+                    guard openOverlay else { return }
+                    // 等关窗完成，不依赖菜单栏应用是否发出失活通知。
+                    DispatchQueue.main.async {
+                        OverlayPanelManager.shared.show(pasteTarget: pasteTarget)
+                    }
                 }
             )
         )
@@ -238,7 +242,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.onboardingWindow = nil
             self?.onboardingStep = nil
             self?.stopOnboardingShortcutMonitor()
-            self?.openOverlayAfterOnboardingIfNeeded()
         }
         window.delegate = delegate
         delegate.selfRetain()
@@ -247,27 +250,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-    }
-
-    @MainActor
-    private func openOverlayAfterOnboardingIfNeeded() {
-        guard shouldOpenOverlayAfterOnboarding else { return }
-
-        shouldOpenOverlayAfterOnboarding = false
-        let handoff = OnboardingOverlayHandoff()
-        onboardingOverlayHandoff = handoff
-        handoff.openAfterHandoff(
-            keepApplicationActive: settingsWindow != nil,
-            isApplicationActive: { NSApp.isActive },
-            relinquishFocus: { if NSApp.isActive { NSApp.deactivate() } },
-            openOverlay: { [weak self] in
-                DispatchQueue.main.async {
-                    NSApp.activate(ignoringOtherApps: true)
-                    OverlayPanelManager.shared.show()
-                    self?.onboardingOverlayHandoff = nil
-                }
-            }
-        )
     }
 
     @MainActor

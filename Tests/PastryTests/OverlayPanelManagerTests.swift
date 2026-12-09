@@ -143,6 +143,44 @@ final class OverlayPanelManagerTests: XCTestCase {
         XCTAssertNotNil(router.handleKeyDown(event))
     }
 
+    func testTypingInNavigationConsumesOnlyTheSearchFocusTrigger() throws {
+        var owner = OverlayKeyboardOwner.overlayNavigation
+        let router = OverlayKeyboardRouter(
+            isAlertActive: { false }, isSearchActive: { owner == .searchField }, keyboardOwner: { owner }
+        )
+        let opened = expectation(forNotification: .overlayOpenSearch, object: nil)
+        XCTAssertNil(router.handleKeyDown(try makeKeyEvent(keyCode: 0, modifierFlags: [], characters: "a")))
+        wait(for: [opened], timeout: 1)
+
+        owner = .searchField
+        XCTAssertNotNil(router.handleKeyDown(try makeKeyEvent(keyCode: 11, modifierFlags: [], characters: "b")))
+    }
+
+    func testSearchTriggerAcceptsPrintableTextButNotFunctionKeysOrShortcuts() {
+        XCTAssertTrue(OverlayKeyboardRouter.isSearchTrigger(characters: "中", modifierFlags: []))
+        XCTAssertTrue(OverlayKeyboardRouter.isSearchTrigger(characters: "É", modifierFlags: [.shift, .option]))
+        XCTAssertFalse(OverlayKeyboardRouter.isSearchTrigger(characters: "\u{F704}", modifierFlags: []))
+        XCTAssertFalse(OverlayKeyboardRouter.isSearchTrigger(characters: "\t", modifierFlags: []))
+        XCTAssertFalse(OverlayKeyboardRouter.isSearchTrigger(characters: "a", modifierFlags: [.command]))
+        XCTAssertFalse(OverlayKeyboardRouter.isSearchTrigger(characters: "a", modifierFlags: [.control]))
+    }
+
+    func testCommandOOnlyOpensCardWhenNavigating() throws {
+        var owner = OverlayKeyboardOwner.overlayNavigation
+        let router = OverlayKeyboardRouter(
+            isAlertActive: { false }, isSearchActive: { owner == .searchField }, keyboardOwner: { owner }
+        )
+        let opened = expectation(forNotification: .overlayOpenCursor, object: nil)
+        let event = try makeKeyEvent(keyCode: 31, modifierFlags: [.command], characters: "o")
+        XCTAssertNil(router.handleKeyDown(event))
+        wait(for: [opened], timeout: 1)
+
+        owner = .searchField
+        XCTAssertNotNil(router.handleKeyDown(event))
+        owner = .favoriteNoteEditor
+        XCTAssertNotNil(router.handleKeyDown(event))
+    }
+
     private func makeKeyEvent(
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,

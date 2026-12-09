@@ -199,7 +199,7 @@ final class ClipboardOverlayPanel: NSPanel {
         if keyCode == 123 || keyCode == 124 || keyCode == 125 || keyCode == 126 {
             return .consume
         }
-        // 搜索关闭时忽略普通文本输入，既不自动打开搜索，也不交给 NSPanel 触发系统提示音。
+        // 普通文字由本地监听打开搜索；漏到此处时只吞键，避免系统提示音。
         if !modifierFlags.contains(.command),
            !modifierFlags.contains(.control),
            let first = chars?.first,
@@ -235,7 +235,7 @@ final class ClipboardOverlayPanel: NSPanel {
     }
 
     private func routeOpenSearchKey() {
-        NotificationCenter.default.post(name: .overlayOpenSearchImmediate, object: nil)
+        NotificationCenter.default.post(name: .overlayOpenSearch, object: nil)
     }
 
     private func routeCancelKey() {
@@ -371,9 +371,9 @@ final class OverlayPanelManager: @unchecked Sendable {
     }
 
     @MainActor
-    func show() {
+    func show(pasteTarget: NSRunningApplication? = nil) {
         guard !isVisible else { return }
-        showPanel()
+        showPanel(pasteTarget: pasteTarget)
     }
 
     /// 启动后预热 NSHostingView + 玻璃材质 + 卡片首帧布局，避免用户第一次打开时卡在入场动画中途。
@@ -857,7 +857,7 @@ final class OverlayPanelManager: @unchecked Sendable {
     // MARK: - 私有
 
     @MainActor
-    private func showPanel(preservePlacement: Bool = false) {
+    private func showPanel(preservePlacement: Bool = false, pasteTarget: NSRunningApplication? = nil) {
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         let t0 = CFAbsoluteTimeGetCurrent()
 
@@ -881,7 +881,7 @@ final class OverlayPanelManager: @unchecked Sendable {
         if !preservePlacement {
             currentPlacement = TrayPlacementPreferences.effectivePlacement()
         }
-        previousFrontApp = NSWorkspace.shared.frontmostApplication
+        previousFrontApp = pasteTarget ?? NSWorkspace.shared.frontmostApplication
 
         let panelFrame = TrayPanelLayout.panelFrame(
             for: currentPlacement,

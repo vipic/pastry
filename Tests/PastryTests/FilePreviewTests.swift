@@ -406,6 +406,30 @@ final class FilePreviewTests: XCTestCase {
                      "多文件全部删除时 openableURL 应为 nil")
     }
 
+    func testOpenTargetsUseAllLinksAndSkipMissingFiles() throws {
+        let links = ClipboardItem(
+            content: "http://example.com/one\nhttps://example.org/two",
+            sourceFormat: .text,
+            tags: ContentTags(isURL: true)
+        )
+        XCTAssertEqual(ClipboardCardView.urlsToOpen(for: links).map(\.absoluteString), [
+            "https://example.com/one", "https://example.org/two"
+        ])
+        XCTAssertTrue(ClipboardCardView.urlsToOpen(for: makeItem("ordinary text", .text)).isEmpty)
+
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let first = base.appendingPathExtension("txt")
+        let last = base.appendingPathExtension("pdf")
+        defer {
+            try? FileManager.default.removeItem(at: first)
+            try? FileManager.default.removeItem(at: last)
+        }
+        try Data().write(to: first)
+        try Data().write(to: last)
+        let files = makeItem("\(first.path)\n\(base.path)\n\(last.path)", .fileURL)
+        XCTAssertEqual(ClipboardCardView.urlsToOpen(for: files).map(\.path), [first.path, last.path])
+    }
+
     func testOpenableURLImageType() {
         let path = NSTemporaryDirectory() + "pastry_test_img_\(UUID().uuidString).png"
         try? "fake".write(toFile: path, atomically: true, encoding: .utf8)

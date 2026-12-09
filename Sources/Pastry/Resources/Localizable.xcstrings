@@ -4819,6 +4819,23 @@
         }
       }
     },
+    "help.shortcut.open_item": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开链接或文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Link or File"
+          }
+        }
+      }
+    },
     "help.shortcut.select_all": {
       "extractionState": "manual",
       "localizations": {
@@ -5393,6 +5410,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add Application…"
+          }
+        }
+      }
+    },
+    "toolbar.add_excluded_app": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加排除应用…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Excluded Application…"
           }
         }
       }

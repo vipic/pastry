@@ -34,6 +34,12 @@ final class OverlayKeyboardRouter {
             // “已消费返回 nil”压平成同一个 nil，`??` 随后把事件又还给系统，使被消费的
             // 按键继续进入面板的 keyRoute；面板不认识的组合键（如 ⌘⇧P）会触发系统提示音。
             guard let self else { return event }
+            // 固定托盘失焦时，不能把其他窗口里的输入当作托盘快捷键。
+            if let window = event.window, !(window is ClipboardOverlayPanel),
+               !self.isAlertActive(), !OverlayPanelManager.shared.isFilterPopoverActive,
+               !QLPreviewHelper.shared.isShowing {
+                return event
+            }
             return self.handleKeyDown(event)
         }
 
@@ -139,18 +145,18 @@ final class OverlayKeyboardRouter {
             return event
         }
 
-        // ⌘F 搜索
+        // ⌘F 搜索（搜索仍展开、焦点在卡片时也可重新聚焦）。
         if event.keyCode == 3, event.modifierFlags.contains(.command) {
-            if !isSearchActive() {
-                NotificationCenter.default.post(name: .overlayOpenSearch, object: nil)
-            }
+            NotificationCenter.default.post(name: .overlayOpenSearch, object: nil)
             return nil
         }
 
-        // / 搜索：仅导航态触发；搜索框和备注编辑器拥有键盘时已在上方放行文本输入。
-        if event.characters == "/",
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-            NotificationCenter.default.post(name: .overlayOpenSearchImmediate, object: nil)
+        // ⌘O 用默认应用打开当前卡片。
+        if event.keyCode == 31, event.modifierFlags.contains(.command),
+           event.modifierFlags.intersection([.shift, .option, .control]).isEmpty {
+            if !event.isARepeat {
+                NotificationCenter.default.post(name: .overlayOpenCursor, object: nil)
+            }
             return nil
         }
 
@@ -240,8 +246,13 @@ final class OverlayKeyboardRouter {
             }
             fallthrough
         default:
-            if isSearchActive() {
-                return event
+            if !OverlayPanelManager.shared.isFilterPopoverActive,
+               !QLPreviewHelper.shared.isShowing,
+               !Self.isTextInputFocused(),
+               Self.isSearchTrigger(characters: event.characters, modifierFlags: event.modifierFlags) {
+                NotificationCenter.default.post(name: .overlayOpenSearch, object: nil)
+                // 第一键只切换焦点，不把字符送入搜索框。
+                return nil
             }
             return event
         }
@@ -296,13 +307,23 @@ final class OverlayKeyboardRouter {
             && modifierFlags.intersection([.option, .control]).isEmpty
     }
 
+    static func isSearchTrigger(characters: String?, modifierFlags: NSEvent.ModifierFlags) -> Bool {
+        guard modifierFlags.intersection([.command, .control]).isEmpty,
+              let characters, !characters.isEmpty else { return false }
+        // AppKit 的功能键（例如 F1）是私用区字符，不是文字输入。
+        return characters.unicodeScalars.contains {
+            !CharacterSet.controlCharacters.contains($0)
+                && !(0xF700...0xF8FF).contains($0.value)
+        }
+    }
+
     static func shouldConsumeAlertKeyDown(keyCode: UInt16) -> Bool {
         keyCode == 51 || keyCode == 117
     }
 
     /// 检查当前焦点是否在文本输入框内（搜索框等）
     static func isTextInputFocused() -> Bool {
-        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
+        guard let responder = NSApp?.keyWindow?.firstResponder else { return false }
         if responder.isKind(of: NSTextView.self) { return true }
         if responder.isKind(of: NSTextField.self) { return true }
         if responder.isKind(of: NSSearchField.self) { return true }

@@ -187,7 +187,7 @@ extension Notification.Name {
     static let overlayCloseSearch    = Notification.Name("overlayCloseSearch")
     static let overlayCloseFilter    = Notification.Name("overlayCloseFilter")
     static let overlayOpenSearch     = Notification.Name("overlayOpenSearch")
-    static let overlayOpenSearchImmediate = Notification.Name("overlayOpenSearchImmediate")
+    static let overlayOpenCursor = Notification.Name("overlayOpenCursor")
     static let overlayMoveUp         = Notification.Name("overlayMoveUp")
     static let overlayMoveDown       = Notification.Name("overlayMoveDown")
     static let overlayMoveLeft       = Notification.Name("overlayMoveLeft")
@@ -239,6 +239,7 @@ struct OverlayView: View {
     @State private var renderedIds: Set<UUID> = []    // 当前已渲染（可见）的卡片 ID
     @State private var commandShortcutIds: [UUID] = []
     @State private var pendingDeletion: DeletionRequest?
+    @State private var singleDeletionResultIDs: [UUID]?
     @State private var showSearch = false
     @State private var showFilterPopover = false
     @State private var showNaturalLanguageSearchStatus = false
@@ -289,8 +290,7 @@ struct OverlayView: View {
     // MARK: - Body
 
     var body: some View {
-        // Split lifecycle into two `some View` helpers instead of dual AnyView type-erasure.
-        attachAlertAndSearchLifecycle(attachCoreLifecycle(overlayContent))
+        attachKeyboardLifecycle(attachAlertLifecycle(attachCoreLifecycle(overlayContent)))
     }
 
     private var overlayContent: some View {
@@ -399,12 +399,7 @@ struct OverlayView: View {
                 showFilterPopover = false
             }
             .onReceive(NotificationCenter.default.publisher(for: .overlayOpenSearch)) { _ in
-                withAnimation(searchExpansionAnimation) { showSearch = true }
-                DeveloperDiagnostics.record(DiagnosticsEvent.searchOpen)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .overlayOpenSearchImmediate)) { _ in
-                withAnimation(searchExpansionAnimation) { showSearch = true }
-                DeveloperDiagnostics.record(DiagnosticsEvent.searchOpen)
+                openSearch()
             }
             .onReceive(NotificationCenter.default.publisher(for: .overlaySelectAll)) { _ in
                 withAnimation(.easeInOut(duration: UIConstants.Motion.instant)) {
@@ -414,12 +409,11 @@ struct OverlayView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
                 updateLayoutForCurrentScreen()
             }
-            // 可见列表 ID 变化（删除 / 搜索 / 筛选 / 新条目）→ 默认选中第一张
-            .onChange(of: store.filteredItems.map(\.id)) { oldIds, newIds in
-                guard OverlayInteractionModel.shouldReselectFirstAfterVisibleIdsChange(
-                    oldIds: oldIds, newIds: newIds
-                ) else { return }
-                selectFirstVisibleCard()
+            // 单卡删除已经更新选择；其余结果变化仍从列表首项开始。
+            .onChange(of: store.filteredItems.map(\.id)) { _, newIDs in
+                let keepsSelection = singleDeletionResultIDs == newIDs
+                singleDeletionResultIDs = nil
+                if !keepsSelection { selectFirstVisibleCard() }
             }
             .onReceive(store.$items) { _ in
                 prefetchAvailableAppIcons()
@@ -432,7 +426,7 @@ struct OverlayView: View {
             }
     }
 
-    private func attachAlertAndSearchLifecycle<Content: View>(_ content: Content) -> some View {
+    private func attachAlertLifecycle<Content: View>(_ content: Content) -> some View {
         content
             .alert("收藏未保存", isPresented: Binding(
                 get: { persistenceErrorMessage != nil },
@@ -466,6 +460,10 @@ struct OverlayView: View {
             .onReceive(NotificationCenter.default.publisher(for: .overlayAlertCancel)) { _ in
                 cancelDeleteConfirm()
             }
+    }
+
+    private func attachKeyboardLifecycle<Content: View>(_ content: Content) -> some View {
+        content
             .onReceive(NotificationCenter.default.publisher(for: .overlayCmdStateChanged)) { note in
                 cmdDown = (note.userInfo?["cmdDown"] as? Bool) ?? false
             }
@@ -482,6 +480,9 @@ struct OverlayView: View {
                 if selection.selectedIds.isEmpty {
                     selectFirstVisibleCard()
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .overlayOpenCursor)) { _ in
+                handleOpenCursor()
             }
             .onReceive(NotificationCenter.default.publisher(for: .overlayPreviewCursor)) { _ in
                 handlePreviewCursor()
@@ -509,7 +510,6 @@ struct OverlayView: View {
         if showSearch {
             // 展开空搜索只切换输入状态；保持当前选择与卡片滚动位置。
             OverlayPanelManager.shared.keyboardOwner = .searchField
-            focusSearchFieldAfterExpansion()
         } else {
             isSearchFocused = false
             showFilterPopover = false
@@ -519,10 +519,15 @@ struct OverlayView: View {
         }
     }
 
-    private func focusSearchFieldAfterExpansion() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + UIConstants.Motion.medium) {
-            guard showSearch else { return }
-            isSearchFocused = true
+    private func handleOpenCursor() {
+        guard !showDeleteConfirm, !showFilterPopover, !QLPreviewHelper.shared.isShowing else { return }
+        guard let item = OverlayInteractionModel.cursorPreviewItem(
+            visibleItems: visibleItems,
+            selectedIds: selection.selectedIds,
+            cursorIndex: selection.cursorIndex
+        ), ClipboardCardView.openItem(item) else {
+            SoundFeedback.invalidAction()
+            return
         }
     }
 
@@ -685,6 +690,7 @@ struct OverlayView: View {
     // MARK: - 状态重置
 
     private func resetAllState() {
+        singleDeletionResultIDs = nil
         showSearch = false
         isDockingDragActive = false
         showFilterPopover = false
@@ -775,6 +781,13 @@ struct OverlayView: View {
         }
     }
 
+    private func addExcludedAppFromOverlay() {
+        OverlayPanelManager.shared.hide()
+        DispatchQueue.main.async {
+            ExcludedAppPicker.present()
+        }
+    }
+
     // MARK: - 批量删除
 
     private struct DeletionRequest {
@@ -786,13 +799,36 @@ struct OverlayView: View {
     private var showDeleteConfirm: Bool { pendingDeletion != nil }
 
     private func deleteSelected(_ request: DeletionRequest) {
-        store.deleteSelected(
+        let previousIDs = visibleItems.map(\.id)
+        let deletedIDs = store.deleteSelected(
             request.ids,
             clearSystemClipboardWhenEmpty: request.clearSystemClipboardWhenEmpty,
             preservingFavorites: request.preservingFavorites
         )
-        // 若删除未改变可见 ID 列表（例如删的是筛掉的项），仍强制回到第一张。
-        selectFirstVisibleCard()
+        guard !deletedIDs.isEmpty else { return }
+        let remaining = visibleItems
+        let remainingIDs = remaining.map(\.id)
+        guard !request.preservingFavorites, request.ids.count == 1, let deletedID = deletedIDs.first,
+              previousIDs.contains(deletedID), !remainingIDs.contains(deletedID) else {
+            selectFirstVisibleCard()
+            return
+        }
+        singleDeletionResultIDs = remainingIDs
+        isSearchFocused = false
+        OverlayPanelManager.shared.keyboardOwner = .overlayNavigation
+        if let index = OverlayInteractionModel.selectionIndexAfterDeletion(
+            deletedID: deletedID, previousIDs: previousIDs, remainingIDs: remainingIDs
+        ) {
+            selection.moveCursor(to: index, extend: false, visibleItems: remaining)
+            let id = remainingIDs[index]
+            if isHorizontalLayout {
+                stripScrollPosition.scrollTo(id: id)
+            } else {
+                sideScrollPosition.scrollTo(id: id)
+            }
+        } else {
+            selection.reset()
+        }
     }
 
     private func confirmDeleteSelected() {
@@ -919,6 +955,7 @@ struct OverlayView: View {
                         .font(.system(size: UIConstants.TypeSize.body))
                         .foregroundColor(.white.opacity(UIConstants.OnDark.textPrimary))
                         .focused($isSearchFocused)
+                        .onAppear { isSearchFocused = true }
                         .accessibilityLabel(L10n["search.accessibility_label"])
                         .accessibilityIdentifier(AccessibilityIdentifiers.Overlay.searchField)
                         .background(SearchFieldAutofillSuppressor())
@@ -975,8 +1012,12 @@ struct OverlayView: View {
     }
 
     private func openSearch() {
-        withAnimation(searchExpansionAnimation) { showSearch = true }
-        DeveloperDiagnostics.record(DiagnosticsEvent.searchOpen)
+        if showSearch {
+            isSearchFocused = true
+        } else {
+            withAnimation(searchExpansionAnimation) { showSearch = true }
+            DeveloperDiagnostics.record(DiagnosticsEvent.searchOpen)
+        }
     }
 
     private var naturalLanguageSearchButton: some View {
@@ -1321,7 +1362,7 @@ struct OverlayView: View {
                 }
             }
             .padding(.horizontal, Local.Overlay.sideHeaderHorizontalPadding)
-            .background(TrayDragHandle())
+            .background(TrayDragHandle(onAddExcludedApp: addExcludedAppFromOverlay))
         } else {
             HStack(spacing: 0) {
                 headerStatusContent
@@ -1342,7 +1383,7 @@ struct OverlayView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 8)
-            .background(TrayDragHandle())
+            .background(TrayDragHandle(onAddExcludedApp: addExcludedAppFromOverlay))
         }
     }
 
@@ -2125,16 +2166,33 @@ struct OverlayView: View {
     }
 }
 private struct TrayDragHandle: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
+    let onAddExcludedApp: () -> Void
+
+    func makeNSView(context: Context) -> TrayDragHandleView {
         TrayDragHandleView()
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func updateNSView(_ nsView: TrayDragHandleView, context: Context) {
+        nsView.onAddExcludedApp = onAddExcludedApp
+    }
 }
 
 private final class TrayDragHandleView: NSView {
+    var onAddExcludedApp: (() -> Void)?
+
     override func mouseDown(with event: NSEvent) {
         OverlayPanelManager.shared.beginPanelDockingDrag()
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let handler = _MenuHandler { [weak self] _, _ in self?.onAddExcludedApp?() }
+        let menu = NSMenu()
+        let item = NSMenuItem(title: L10n["toolbar.add_excluded_app"], action: #selector(_MenuHandler.invoke(_:)), keyEquivalent: "")
+        item.target = handler
+        menu.addItem(item)
+        withExtendedLifetime(handler) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
     }
 }
 

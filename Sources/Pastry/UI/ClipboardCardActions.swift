@@ -9,28 +9,24 @@ private enum Local {
 }
 
 extension ClipboardCardView {
-    /// 用默认应用打开（多文件/多链接时逐个打开所有存在的 URL）
-    private func openItem() {
-        if isMultiFile {
-            let urls = FileLocationResolver.existingURLs(for: item)
-            guard !urls.isEmpty else { return }
-            OverlayPanelManager.shared.hide()
-            for url in urls { NSWorkspace.shared.open(url) }
-            DeveloperDiagnostics.record(DiagnosticsEvent.open)
-            return
+    static func urlsToOpen(for item: ClipboardItem) -> [URL] {
+        if item.sourceFormat == .fileURL {
+            return FileLocationResolver.existingURLs(for: item)
         }
-        if isMultiURL {
-            let urls = detectedLinks
-            guard !urls.isEmpty else { return }
-            OverlayPanelManager.shared.hide()
-            for url in urls { NSWorkspace.shared.open(url) }
-            DeveloperDiagnostics.record(DiagnosticsEvent.open)
-            return
-        }
-        guard let url = openableURL else { return }
+        let links = DisplayMode.detectedLinks(from: item)
+        if links.count > 1 { return links }
+        return openableURL(for: item).map { [$0] } ?? []
+    }
+
+    /// 右键和 ⌘O 共用默认应用打开行为。
+    @discardableResult
+    static func openItem(_ item: ClipboardItem) -> Bool {
+        let urls = urlsToOpen(for: item)
+        guard !urls.isEmpty else { return false }
         OverlayPanelManager.shared.hide()
-        NSWorkspace.shared.open(url)
+        for url in urls { NSWorkspace.shared.open(url) }
         DeveloperDiagnostics.record(DiagnosticsEvent.open)
+        return true
     }
 
     /// 用指定应用打开
@@ -154,7 +150,7 @@ extension ClipboardCardView {
                     beginFavoriteNoteEditing()
                 case "clear_note":
                     clearFavoriteNote()
-                case "open":       openItem()
+                case "open":       Self.openItem(item)
                 case "show_in_finder": showInFinder()
                 case "copy":       copyItem()
                 case "smart_action": SmartActionPanelManager.shared.show(for: item)
@@ -230,8 +226,8 @@ extension ClipboardCardView {
 
         if showOpenSection {
             menu.addItem(.separator())
-            let openEnabled = hasAnyFile || (!isFileBased && openableURL != nil)
-            let oItem = NSMenuItem(title: L10n["context.open"], action: openEnabled ? #selector(_MenuHandler.invoke(_:)) : nil, keyEquivalent: "")
+            let openEnabled = !Self.urlsToOpen(for: item).isEmpty
+            let oItem = NSMenuItem(title: L10n["context.open"], action: openEnabled ? #selector(_MenuHandler.invoke(_:)) : nil, keyEquivalent: "o")
             oItem.target = openEnabled ? handler : nil
             oItem.representedObject = openEnabled ? "open" as NSString : nil
             oItem.image = NSImage(systemSymbolName: "arrow.up.forward.app", accessibilityDescription: L10n["context.open"])
