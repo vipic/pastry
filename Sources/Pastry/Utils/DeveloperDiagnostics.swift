@@ -130,6 +130,8 @@ struct PastryLogger {
 enum DeveloperDiagnostics {
     private static let log = Logger(subsystem: "com.nekutai.pastry", category: "diagnostics")
     private static let queue = DispatchQueue(label: "com.nekutai.pastry.diagnostics", qos: .utility)
+    // 只在 queue 上访问；轮转前先一次性收紧该目录里已有的日志。
+    private static var protectedLogsDirectory: URL?
     private static let usageFileName = "usage.json"
     private static let perfFileName = "perf.log"
     private static let runtimeFileName = "runtime.jsonl"
@@ -169,16 +171,11 @@ enum DeveloperDiagnostics {
         let context = currentContext
         queue.async {
             let logDir = logsDirectoryOverrideForTesting ?? AppDirectories.logsDirectory()
-            guard AppDirectories.ensureDirectory(logDir, logCategory: "diagnostics") else { return }
+            guard prepareLogsDirectory(logDir) else { return }
             let logFile = logDir.appendingPathComponent(perfFileName)
             let renderedLine = "\(line) | context: \(context.rawValue)\n"
-            if let handle = try? FileHandle(forWritingTo: logFile) {
-                defer { try? handle.close() }
-                handle.seekToEndOfFile()
-                handle.write(Data(renderedLine.utf8))
-            } else {
-                try? renderedLine.write(to: logFile, atomically: true, encoding: .utf8)
-            }
+            do { try AppDirectories.appendPrivateData(Data(renderedLine.utf8), to: logFile) }
+            catch { log.error("无法写入性能日志（\((error as NSError).code, privacy: .public)）") }
         }
     }
 
@@ -375,9 +372,36 @@ enum DeveloperDiagnostics {
         return decoded
     }
 
+    static func protectExistingLogs() {
+        queue.async {
+            let dir = logsDirectoryOverrideForTesting ?? AppDirectories.logsDirectory()
+            guard FileManager.default.fileExists(atPath: dir.path) else { return }
+            _ = prepareLogsDirectory(dir)
+        }
+    }
+
+    private static func prepareLogsDirectory(_ dir: URL) -> Bool {
+        guard AppDirectories.ensureDirectory(dir, logCategory: "diagnostics") else { return false }
+        if protectedLogsDirectory == dir { return true }
+        let names = [usageFileName, perfFileName, runtimeFileName] + (1...runtimeLogGenerationCount).map {
+            "\(runtimeRotatedFilePrefix).\($0).jsonl"
+        }
+        var failures = 0
+        for name in names {
+            do { try AppDirectories.protectFileIfPresent(dir.appendingPathComponent(name)) }
+            catch { failures += 1 }
+        }
+        guard failures == 0 else {
+            log.error("部分已有日志无法收紧权限，停止写入（\(failures, privacy: .public) 项）")
+            return false
+        }
+        protectedLogsDirectory = dir
+        return true
+    }
+
     private static func incrementUsage(_ event: String, context: DiagnosticsContext, at now: Date) {
         let dir = logsDirectoryOverrideForTesting ?? AppDirectories.logsDirectory()
-        guard AppDirectories.ensureDirectory(dir, logCategory: "diagnostics") else { return }
+        guard prepareLogsDirectory(dir) else { return }
 
         var file = loadUsageFile(at: now)
         let timestamp = isoNow(now)
@@ -390,7 +414,7 @@ enum DeveloperDiagnostics {
 
         do {
             let data = try JSONEncoder().encode(file)
-            try data.write(to: usageFileURL(), options: .atomic)
+            try AppDirectories.writePrivateData(data, to: usageFileURL())
         } catch {
             log.error("写入 usage.json 失败: \(error.localizedDescription, privacy: .public)")
         }
@@ -398,17 +422,10 @@ enum DeveloperDiagnostics {
 
     private static func appendRuntimeData(_ data: Data) throws {
         let dir = logsDirectoryOverrideForTesting ?? AppDirectories.logsDirectory()
-        guard AppDirectories.ensureDirectory(dir, logCategory: "diagnostics") else { return }
+        guard prepareLogsDirectory(dir) else { return }
         let url = dir.appendingPathComponent(runtimeFileName)
         try rotateRuntimeLogIfNeeded(url: url, addingBytes: UInt64(data.count))
-
-        if let handle = try? FileHandle(forWritingTo: url) {
-            defer { try? handle.close() }
-            try handle.seekToEnd()
-            try handle.write(contentsOf: data)
-        } else {
-            try data.write(to: url, options: .atomic)
-        }
+        try AppDirectories.appendPrivateData(data, to: url)
     }
 
     private static func rotateRuntimeLogIfNeeded(url: URL, addingBytes: UInt64) throws {

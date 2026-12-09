@@ -15,29 +15,37 @@ final class ImageCacheManager: @unchecked Sendable {
     private let targetCacheSize: Int64
 
     private let cacheDir: URL
+    private let cacheDirectoryReady: Bool
     /// 串行队列维护的近似总量；首次保存或外部清理后才重新扫描目录。
     private var estimatedCacheSize: Int64?
     private var evictionScheduled = false
     private var directoryScanCount = 0
 
     private convenience init() {
-        self.init(cacheDir: AppDirectories.applicationSupportDirectory().appendingPathComponent("ImageCache"))
+        let root = AppDirectories.applicationSupportDirectory()
+        self.init(cacheDir: root.appendingPathComponent("ImageCache"),
+                  parentReady: AppDirectories.ensureDirectory(root, logCategory: "image-cache"))
     }
 
     init(
         cacheDir: URL,
         maxCacheSize: Int64 = 200 * 1024 * 1024,
-        targetCacheSize: Int64 = 150 * 1024 * 1024
+        targetCacheSize: Int64 = 150 * 1024 * 1024,
+        parentReady: Bool = true
     ) {
         self.cacheDir = cacheDir
         self.maxCacheSize = maxCacheSize
         self.targetCacheSize = min(targetCacheSize, maxCacheSize)
-        AppDirectories.ensureDirectory(cacheDir, logCategory: "image-cache")
+        cacheDirectoryReady = parentReady && AppDirectories.ensureDirectory(cacheDir, logCategory: "image-cache")
+        if cacheDirectoryReady {
+            evictionQueue.async { [weak self] in self?.protectExistingFiles() }
+        }
     }
 
     /// 保存图片：原始数据保留真实格式，另存缩略图（.thumb.png）用于卡片预览。
     /// 返回缩略图路径（向后兼容 ClipboardItem.content）。
     func save(image: NSImage, data: Data) -> String? {
+        guard cacheDirectoryReady else { return nil }
         let uuid = UUID().uuidString
         let originalExtension = Self.originalExtension(for: data)
         let thumbFilename = "\(uuid).thumb.png"
@@ -49,7 +57,7 @@ final class ImageCacheManager: @unchecked Sendable {
 
         // 1. 保存原始数据（保持剪贴板原有格式，TIFF/PNG）
         do {
-            try data.write(to: origURL)
+            try AppDirectories.writePrivateData(data, to: origURL)
         } catch {
             log.error("原始图片写入失败: \(error.localizedDescription)")
             diagnosticsLog.error(
@@ -74,7 +82,7 @@ final class ImageCacheManager: @unchecked Sendable {
             return nil
         }
         do {
-            try pngData.write(to: thumbURL)
+            try AppDirectories.writePrivateData(pngData, to: thumbURL)
         } catch {
             try? FileManager.default.removeItem(at: origURL)
             diagnosticsLog.error(
@@ -87,6 +95,21 @@ final class ImageCacheManager: @unchecked Sendable {
 
         scheduleEviction(addedBytes: Int64(data.count + pngData.count))
         return thumbURL.path
+    }
+
+    private func protectExistingFiles() {
+        var failures = 0
+        do {
+            let files = try FileManager.default.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil)
+            for file in files where !file.lastPathComponent.hasPrefix(".") {
+                do { try AppDirectories.protectFileIfPresent(file) }
+                catch { failures += 1 }
+            }
+        } catch { failures += 1 }
+        if failures > 0 {
+            diagnosticsLog.error("部分已有图片缓存无法收紧权限", event: "image_cache.permissions.failed",
+                                 metadata: ["failure_count": String(failures)])
+        }
     }
 
     private func scheduleEviction(addedBytes: Int64) {

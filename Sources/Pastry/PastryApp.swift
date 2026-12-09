@@ -51,6 +51,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         (AppAppearance(rawValue: savedAppearance) ?? .automatic).apply()
         // 启动主线程看门狗（卡死时自动 dump 堆栈）
         MainThreadWatchdog.shared.start()
+        DeveloperDiagnostics.protectExistingLogs()
+        do { try UpdateChecker.protectUpdateDiagnostics() }
+        catch {
+            diagnosticsLog.error("更新诊断文件无法收紧权限", event: "update.diagnostics.permissions_failed",
+                                 metadata: ["error_code": String((error as NSError).code)])
+        }
         configureApplicationIcon()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(menuOwnerMayHaveChanged),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -323,8 +329,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 上限防止异常内容整段灌进窗口；helper 正常只写一行失败原因。
         let maxBytes = 2 * 1024
         let url = UpdateChecker.updateErrorReportURL
-        guard let data = try? Data(contentsOf: url),
-              let text = String(data: data.prefix(maxBytes), encoding: .utf8)
+        guard let data = try? AppDirectories.readPrivateData(from: url, maxBytes: maxBytes),
+              let text = String(data: data, encoding: .utf8)
         else { return }
 
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)

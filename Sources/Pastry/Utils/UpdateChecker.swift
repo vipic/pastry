@@ -263,21 +263,40 @@ final class UpdateChecker {
         updateDiagnosticsDirectory.appendingPathComponent("update_error.txt")
     }
 
+    static func protectUpdateDiagnostics() throws {
+        let dir = updateDiagnosticsDirectory
+        guard AppDirectories.ensureDirectory(dir, logCategory: "update") else { throw POSIXError(.EACCES) }
+        try AppDirectories.protectFileIfPresent(dir.appendingPathComponent("update.log"))
+        try AppDirectories.protectFileIfPresent(updateErrorReportURL)
+    }
+
     /// 应用更新：挂载 DMG → 校验签名 → 备份替换整个 .app → 重启
     func applyUpdate(dmgAt tempURL: URL, expectedVersion: String) throws {
         let targetPath = Bundle.main.bundlePath
 
-        // 将 DMG 移到稳定路径（tempURL 可能被系统清理）
-        let stableDMG = URL(fileURLWithPath: NSTemporaryDirectory() + "pastry_update.dmg")
-        try? FileManager.default.removeItem(at: stableDMG)
+        try Self.protectUpdateDiagnostics()
+
+        let workDirectory = try AppDirectories.makePrivateUpdateDirectory()
+        var handedOff = false
+        defer {
+            if !handedOff {
+                do { try FileManager.default.removeItem(at: workDirectory) }
+                catch {
+                    let failure = error as NSError
+                    log.warning("更新暂存目录清理失败", event: "update.staging.cleanup_failed",
+                                metadata: ["error_domain": failure.domain, "error_code": String(failure.code)])
+                }
+            }
+        }
+        let stableDMG = workDirectory.appendingPathComponent("update.dmg")
         try FileManager.default.moveItem(at: tempURL, to: stableDMG)
+        guard try AppDirectories.protectFileIfPresent(stableDMG) else { throw POSIXError(.ENOENT) }
 
         // 应用层预校验 DMG 内 .app 的签名，避免退出后才在 helper 脚本里发现签名问题。
         // 失败直接抛错，不进入 terminate 流程。
         try Self.verifyDMGSignature(at: stableDMG)
 
-        // 写 helper 脚本：当前进程 terminate 后由它完成替换
-        let scriptPath = NSTemporaryDirectory() + "pastry_update.sh"
+        // 把脚本直接交给 bash，不创建可以被换掉的脚本文件。
         let script = UpdateInstallScriptBuilder.script(
             stableDMGPath: stableDMG.path,
             targetPath: targetPath,
@@ -285,15 +304,12 @@ final class UpdateChecker {
             updateDirectory: Self.updateDiagnosticsDirectory.path
         )
 
-        try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
-
-        // 启动 helper 并退出当前进程
         let task = Process()
-        task.launchPath = "/bin/bash"
-        task.arguments = [scriptPath]
+        task.executableURL = URL(fileURLWithPath: "/bin/bash")
+        task.arguments = ["--noprofile", "--norc", "-c", script]
+        task.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory()]
         try task.run()
-
+        handedOff = true
         NSApp.terminate(nil)
     }
 
@@ -526,14 +542,7 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
     func download(from url: URL, using session: URLSession) async throws -> URL {
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("pastry-update-\(UUID().uuidString).dmg")
-        FileManager.default.createFile(atPath: tempURL.path, contents: nil)
-
-        do {
-            fileHandle = try FileHandle(forWritingTo: tempURL)
-        } catch {
-            try? FileManager.default.removeItem(at: tempURL)
-            throw error
-        }
+        fileHandle = try AppDirectories.createPrivateFile(tempURL)
 
         fileURL = tempURL
 

@@ -49,7 +49,7 @@ mise run logs:publish -- --full
 
 运行上下文固定为 `normal`、`development`、`release_smoke`。开发版按 `.dev` bundle id 或 `-dev` 版本号自动识别；正式 DMG 烟测通过启动参数标记，不再混入正常使用统计。`usage.json` v1 升级时保留既有累计次数；旧次数无法追溯到日期或上下文，因此 `dailyCountsStartedAt` 只标记可归因统计的起点。
 
-结构化日志覆盖应用生命周期、数据库打开与旧库结构协调、剪贴板监听、全局热键、面板显示/关闭、单选和多选粘贴、更新检查及 watchdog。语义索引失败只记录错误 domain、code、类型、模型可用状态、阶段和数量，不记录模型输入输出。`runtime.jsonl` 到 5 MB 时轮转，保留 `runtime.1.jsonl` 至 `runtime.3.jsonl`。
+结构化日志覆盖应用生命周期、数据库打开与旧库结构协调、剪贴板监听、全局热键、面板显示/关闭、单选和多选粘贴、更新检查及 watchdog。语义索引失败只记录错误 domain、code、类型、模型可用状态、阶段和数量，不记录模型输入输出。`runtime.jsonl` 到 5 MB 时轮转，保留 `runtime.1.jsonl` 至 `runtime.3.jsonl`。应用日志目录为 `0700`，运行日志、轮转文件、性能与统计日志为 `0600`；已知的已有日志在启动时收紧，关闭诊断时也不会新建日志。更新日志、错误文件和看门狗采样也放在私有目录并限制文件权限。
 
 ### 隐私边界
 

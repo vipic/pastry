@@ -193,7 +193,19 @@ final class DeveloperDiagnosticsTests: XCTestCase {
         XCTAssertNotNil(json["timestamp"] as? String)
     }
 
-    func testRuntimeLogRotatesWhenSizeLimitIsReached() {
+    func testExistingLogsAreProtectedEvenWhenLoggingIsOff() throws {
+        let fm = FileManager.default
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempLogsDir.path)
+        let existing = tempLogsDir.appendingPathComponent("runtime.2.jsonl")
+        try Data("fixture".utf8).write(to: existing)
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: existing.path)
+        DeveloperDiagnostics.protectExistingLogs()
+        DeveloperDiagnostics.flushForTesting()
+        XCTAssertEqual(try fm.attributesOfItem(atPath: tempLogsDir.path)[.posixPermissions] as? Int, 0o700)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: existing.path)[.posixPermissions] as? Int, 0o600)
+    }
+
+    func testRuntimeLogRotatesWhenSizeLimitIsReached() throws {
         UserDefaults.standard.set(true, forKey: UserDefaultsKeys.performanceLoggingEnabled)
         DeveloperDiagnostics.runtimeLogMaxBytesOverrideForTesting = 300
         let logger = PastryLogger(category: "rotation")
@@ -206,15 +218,9 @@ final class DeveloperDiagnosticsTests: XCTestCase {
         }
         DeveloperDiagnostics.flushForTesting()
 
-        XCTAssertTrue(
-            FileManager.default.fileExists(
-                atPath: tempLogsDir.appendingPathComponent("runtime.1.jsonl").path
-            )
-        )
-        XCTAssertTrue(
-            FileManager.default.fileExists(
-                atPath: tempLogsDir.appendingPathComponent("runtime.jsonl").path
-            )
-        )
+        for name in ["runtime.1.jsonl", "runtime.jsonl"] {
+            let path = tempLogsDir.appendingPathComponent(name).path
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int, 0o600)
+        }
     }
 }

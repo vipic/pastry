@@ -33,10 +33,8 @@ final class DatabaseManager {
     private init() {
         let startedAt = CFAbsoluteTimeGetCurrent()
         let dir = AppDirectories.applicationSupportDirectory()
-        AppDirectories.ensureDirectory(dir, logCategory: "database")
-
         dbPath = dir.appendingPathComponent("clips.db").path
-        guard openDatabase() else { return }
+        guard AppDirectories.ensureDirectory(dir, logCategory: "database"), openDatabase() else { return }
         createTables()
         reconcileSchema()
         // 启动时立即执行一次保留策略清理，避免闲置期间旧数据越过保留期而不清理
@@ -74,6 +72,20 @@ final class DatabaseManager {
     // MARK: - 数据库操作
 
     private func openDatabase() -> Bool {
+        do {
+            let url = URL(fileURLWithPath: dbPath)
+            for suffix in ["-wal", "-shm", "-journal"] {
+                try AppDirectories.protectFileIfPresent(URL(fileURLWithPath: dbPath + suffix))
+            }
+            if try !AppDirectories.protectFileIfPresent(url) {
+                try AppDirectories.createPrivateFile(url).close()
+            }
+        } catch {
+            let failure = error as NSError
+            diagnosticsLog.error("无法保护数据库文件，停止初始化", event: "database.permissions.failed",
+                                 metadata: ["error_domain": failure.domain, "error_code": String(failure.code)])
+            return false
+        }
         let opened = sqlite3_open(dbPath, &db)
         // sqlite3_open 可能接受不可读的已有文件；开启 WAL 或写入结构前先验证可读。
         let readable = opened == SQLITE_OK ? sqlite3_exec(db, "PRAGMA schema_version;", nil, nil, nil) : opened

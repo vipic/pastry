@@ -14,6 +14,7 @@ final class MainThreadWatchdog {
     /// 逐 tick 触发会在最需要轻载的卡死现场叠加成样本风暴并写满 HangReports。
     private let minimumSampleInterval: TimeInterval = 30
     private let dumpDir: URL
+    private let dumpDirectoryReady: Bool
 
     private var timer: DispatchSourceTimer?
     private var lastPong = Date.distantFuture
@@ -21,9 +22,10 @@ final class MainThreadWatchdog {
     private let lock = NSLock()
 
     private init() {
-        dumpDir = AppDirectories.applicationSupportDirectory()
-            .appendingPathComponent("HangReports")
-        AppDirectories.ensureDirectory(dumpDir, logCategory: "watchdog")
+        let root = AppDirectories.applicationSupportDirectory()
+        dumpDir = root.appendingPathComponent("HangReports")
+        dumpDirectoryReady = AppDirectories.ensureDirectory(root, logCategory: "watchdog")
+            && AppDirectories.ensureDirectory(dumpDir, logCategory: "watchdog")
     }
 
     func start() {
@@ -31,6 +33,9 @@ final class MainThreadWatchdog {
 
         lastPong = Date()
         let queue = DispatchQueue(label: "com.nekutai.pastry.watchdog")
+        if dumpDirectoryReady {
+            queue.async { [weak self] in self?.protectExistingReports() }
+        }
 
         timer = DispatchSource.makeTimerSource(queue: queue)
         timer?.schedule(deadline: .now() + pingInterval, repeating: pingInterval)
@@ -103,8 +108,24 @@ final class MainThreadWatchdog {
         }
     }
 
+    private func protectExistingReports() {
+        var failures = 0
+        do {
+            let files = try FileManager.default.contentsOfDirectory(at: dumpDir, includingPropertiesForKeys: nil)
+            for file in files where file.lastPathComponent.hasPrefix("hang_") && file.pathExtension == "txt" {
+                do { try AppDirectories.protectFileIfPresent(file) }
+                catch { failures += 1 }
+            }
+        } catch { failures += 1 }
+        if failures > 0 {
+            log.warning("部分已有堆栈采样无法收紧权限", event: "watchdog.permissions.failed",
+                        metadata: ["failure_count": String(failures)])
+        }
+    }
+
     /// 调用 /usr/bin/sample 采集进程堆栈，写入文件
     private func sampleProcess(reason: String) {
+        guard dumpDirectoryReady else { return }
         let timestamp = ISO8601DateFormatter().string(from: Date())
         let safeName = timestamp.replacingOccurrences(of: ":", with: "-")
         let filename = "hang_\(safeName).txt"
@@ -119,10 +140,12 @@ final class MainThreadWatchdog {
         task.standardError = FileHandle.nullDevice
 
         do {
+            try AppDirectories.createPrivateFile(fileURL).close()
             try task.run()
             task.waitUntilExit()
 
-            if FileManager.default.fileExists(atPath: fileURL.path) {
+            let privateReportExists = try AppDirectories.protectFileIfPresent(fileURL)
+            if task.terminationStatus == 0, privateReportExists {
                 log.critical(
                     "主线程无响应，sample 已写入",
                     event: "watchdog.sample.succeeded",

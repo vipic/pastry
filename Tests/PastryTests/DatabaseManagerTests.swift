@@ -10,6 +10,23 @@ final class DatabaseManagerTests: XCTestCase {
     var db: DatabaseManager!
     var tempPath: String!
 
+    func testDatabaseAndSQLiteSidecarsArePrivateOnCreateAndReopen() throws {
+        let fm = FileManager.default
+        XCTAssertEqual(db.insert(makeItem()), .inserted)
+        let paths = [tempPath!, tempPath + "-wal", tempPath + "-shm"]
+        for path in paths {
+            XCTAssertEqual(try fm.attributesOfItem(atPath: path)[.posixPermissions] as? Int, 0o600, path)
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
+        }
+        let reopened = DatabaseManager(dbPath: tempPath)
+        XCTAssertEqual(reopened.recent().count, 1)
+        withExtendedLifetime(reopened) {
+            for path in paths {
+                XCTAssertEqual((try? fm.attributesOfItem(atPath: path)[.posixPermissions]) as? Int, 0o600, path)
+            }
+        }
+    }
+
     func testUnreadableDatabaseIsLeftUntouched() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

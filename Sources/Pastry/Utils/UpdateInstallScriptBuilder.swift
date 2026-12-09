@@ -31,8 +31,23 @@ enum UpdateInstallScriptBuilder {
         return """
         #!/bin/bash
         set -e
+        umask 077
 
         DMG=\(dmg)
+        WORK_DIR=$(dirname "$DMG")
+        detach_volume() {
+            if [ -n "${VOLUME:-}" ] && [ -d "$VOLUME" ]; then
+                hdiutil detach "$VOLUME" -quiet || true
+                VOLUME=
+            fi
+        }
+        cleanup_staging() {
+            detach_volume
+            rm -f -- "$DMG" || echo "无法删除更新暂存文件" >&2
+            rmdir -- "$WORK_DIR" 2>/dev/null || echo "无法移除更新暂存目录" >&2
+        }
+        trap cleanup_staging EXIT
+        trap 'exit 1' HUP INT TERM
         TARGET=\(target)
         UPDATE_DIR=\(directory)
         EXPECTED_VERSION="\(safeVersion)"
@@ -53,9 +68,7 @@ enum UpdateInstallScriptBuilder {
         fail_update() {
             echo "❌ $1" >&2
             printf "%s\\n" "$1" > "$ERROR_FILE"
-            if [ -n "${VOLUME:-}" ] && [ -d "$VOLUME" ]; then
-                hdiutil detach "$VOLUME" -quiet || true
-            fi
+            detach_volume
             open "$TARGET"
             exit 1
         }
@@ -113,11 +126,7 @@ enum UpdateInstallScriptBuilder {
         rm -rf "$BACKUP"
 
         # 卸载 DMG：卷被 Finder/Spotlight 占用时 detach 会失败，不能让它中断后面的重启（set -e）
-        hdiutil detach "$VOLUME" -quiet || true
-
-        # 清理
-        rm -f "$DMG" "$0"
-
+        detach_volume
         open "$TARGET"
         """
     }

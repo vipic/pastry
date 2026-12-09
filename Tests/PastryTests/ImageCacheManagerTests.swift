@@ -10,6 +10,26 @@ final class ImageCacheManagerTests: XCTestCase {
 
     // MARK: - save() 双存储
 
+    func testNewAndExistingImagesUsePrivatePermissions() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let existing = dir.appendingPathComponent("old.png")
+        try Data().write(to: existing)
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: existing.path)
+
+        let isolated = ImageCacheManager(cacheDir: dir)
+        let data = generateTestTIFFData(width: 20, height: 20)
+        let thumb = try XCTUnwrap(isolated.save(image: XCTUnwrap(NSImage(data: data)), data: data))
+        let original = try XCTUnwrap(isolated.originalPath(forThumbnail: thumb))
+        _ = isolated.maintenanceSnapshotForTesting()
+        XCTAssertEqual(try fm.attributesOfItem(atPath: dir.path)[.posixPermissions] as? Int, 0o700)
+        for path in [existing.path, thumb, original] {
+            XCTAssertEqual(try fm.attributesOfItem(atPath: path)[.posixPermissions] as? Int, 0o600)
+        }
+    }
+
     /// 保存后同时存在原始数据和 .thumb.png（缩略图）
     func testSaveCreatesBothFiles() throws {
         let originalData = generateTestTIFFData(width: 1200, height: 800)

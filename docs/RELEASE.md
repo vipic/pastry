@@ -142,7 +142,7 @@ CI 不导入或保存 `Nekutai` 私钥，因此不会组装、签名或上传正
 
 ## 自动更新失败日志
 
-应用内自动更新会生成 helper 脚本并替换 `.app`。helper 的日志与错误原因都写在 App 自己的数据目录（开发版为 `Pastry Dev`）：
+应用内自动更新将 helper 脚本直接交给 `bash`，不写入脚本文件；候选 DMG 放在独立的私有暂存目录。helper 的日志与错误原因都写在 App 自己的数据目录（开发版为 `Pastry Dev`）：
 
 ```text
 ~/Library/Application Support/Pastry/update.log

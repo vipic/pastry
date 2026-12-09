@@ -49,7 +49,8 @@ mise run test -- --filter AppIconProviderTests
 | `SelectionStateTests` | 键盘/鼠标选择、⌘ toggle、⇧ 区间、边界 |
 | `OverlayInteractionModelTests` | 修饰键合并、空白 clear 约定、侧轮微调限幅、普通滚轮加速映射、输入轴优先级与连续像素滚动、⌘ 角标 |
 | `DragPayloadBuilderTests` | 多选文本/链接/文件载荷、http→https、混选链接规则 |
-| `UpdateInstallScriptBuilderTests` | 生成的更新 helper：隔离路径、版本与签名拒绝、安装失败恢复、卸载失败后仍请求启动（不启动应用） |
+| `UpdateInstallScriptBuilderTests` | 从参数执行生成的更新 helper：签名与版本拒绝、回滚、暂存目录清理、日志权限、卸载失败后仍请求启动（不启动应用） |
+| `AppDirectoriesTests` | 私有目录和文件权限、拒绝符号链接、不同更新使用独立暂存目录 |
 | `ClipboardItemTests` | SourceFormat 迁移、segments、身份 |
 | `AppIconProviderTests` | 含 `cachedIcon` 首帧缓存命中 |
 | `NetworkAccessPolicyTests` | 远程 URL / 短格式与十进制 IPv4 / `.local` / 重定向 / Content-Length |

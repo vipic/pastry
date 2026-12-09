@@ -12,11 +12,11 @@
 
 1. `checkOutcome` 区分 skipped、failed、upToDate 和 updateAvailable。非强制检查受 24 小时间隔限制；开发构建默认跳过，明确允许时可检查。
 2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。仅成功检查推进缓存。菜单栏和通用设置显式打开同一个 `UpdateSession` 窗口并强制检查；失败时显示原因和手动下载入口，已是最新时不提供安装按钮；有新版时展示说明，确认后才下载。关窗取消会话，取消的下载不进入安装。
-3. `StreamingDownloadDelegate` 经 ephemeral URLSession 将 HTTPS 数据流写入临时文件，按预计大小计算进度并执行字节上限。此下载器不是预览模块的 `BoundedRemoteResourceLoader`。
-4. `applyUpdate` 把 DMG 移到稳定临时路径，在当前进程退出前挂载并预检候选 App 签名，拒绝签名验证失败或 ad-hoc 包。
-5. `UpdateInstallScriptBuilder` 对外部路径做 shell quoting、限制版本字符串；helper 在退出后再次挂载，检查正式 bundle ID、预期版本、签名和身份连续性。读不到旧 App 的 designated requirement 时直接拒绝更新（fail-closed），不退化为「只校验签名有效性」。
+3. `StreamingDownloadDelegate` 经 ephemeral URLSession 将 HTTPS 数据流写入独占创建的 `0600` 随机临时文件，按预计大小计算进度并执行字节上限。此下载器不是预览模块的 `BoundedRemoteResourceLoader`。
+4. `applyUpdate` 用 `mkdtemp` 创建每次安装独立的 `0700` 临时目录，移入 DMG 后预检候选 App 签名，拒绝签名验证失败或 ad-hoc 包。预检或 helper 启动失败时由当前进程清理；成功交接后由 helper 的 EXIT trap 清理暂存文件和目录。
+5. `UpdateInstallScriptBuilder` 对外部路径做 shell quoting、限制版本字符串。生成的脚本直接作为参数交给 `/bin/bash`，不用临时脚本文件，不继承调用方的 shell 初始化环境；helper 在退出后再次挂载，检查正式 bundle ID、预期版本、签名和身份连续性。读不到旧 App 的 designated requirement 时直接拒绝更新（fail-closed），不退化为「只校验签名有效性」。
 6. helper 先移动旧 App 为备份，再复制候选；复制失败或安装后版本错误时执行恢复路径。成功后删除备份、卸载 DMG 并重启 App。DMG 卸载失败（卷被 Finder/Spotlight 占用）不中断重启，属于尽力而为的收尾。
-7. helper 的日志与显式失败原因写在 App 自己的数据目录（`~/Library/Application Support/<AppName>/`），不是固定且世界可写的 `/tmp`；AppDelegate 下次启动读取错误文件（限制 2 KB）并展示。
+7. helper 以 `umask 077` 向 `0700` 的应用数据目录写入日志和错误文件；AppDelegate 下次启动不跟随符号链接读取错误文件，最多读取 2 KiB 并展示。
 
 ## 发布链与不变量
 
@@ -32,7 +32,7 @@
 - `set -e` 下挂载、移动失败仍会直接退出：只有 DMG 卸载被显式降级为尽力而为。这类失败没有经过错误窗口，只留在 helper 日志里。
 - 版本号白名单只接受 `x.y.z`（与 `release.sh` 的 tag 规则一致）。若远端出现 `v1.4.0-rc1` 这类预发布 tag，`checkOutcome` 仍会提示有更新，但 helper 会把版本回落成 `0.0.0` 并拒绝安装；发布预发布 tag 前需要先处理这条链路。
 - 当前制品没有 notarization；签名校验不等于系统公证。
-- 固定临时文件名、多进程并发更新和真实磁盘/权限故障未由这次静态核对全面验收。
+- 随机暂存路径防止固定路径碰撞，不提供同一 UID 之间的隔离。不可捕获的强制终止可能留下暂存目录；按真实签名和磁盘权限的多进程更新仍需验收。
 
 ## 验证
 
