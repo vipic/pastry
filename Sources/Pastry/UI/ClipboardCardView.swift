@@ -5,10 +5,10 @@ import Quartz
 
 // MARK: - File-local layout (not shared design tokens)
 private enum Local {
-    enum Badge {
-        static let countCornerRadius: CGFloat = UIConstants.Radius.button
-        static let countPadding: CGFloat = 7
-        static let countSize: CGFloat = 24
+    enum CommandOverlay {
+        static let scrimOpacity: Double = 0.82
+        static let cardNumberSize: CGFloat = 80
+        static let compactNumberSize: CGFloat = 44
     }
     enum Card {
         static let animationDuration = UIConstants.Motion.fast
@@ -61,6 +61,7 @@ struct ClipboardCardView: View {
     @AppStorage(UserDefaultsKeys.cardClickMode) private var cardClickModeRaw = CardClickMode.default.rawValue
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var appIcon: NSImage?
     @State private var themeColor: Color = .accentColor
     @State private var usesDarkHeaderForeground = AppIconProvider.prefersDarkForeground(on: .controlAccentColor)
@@ -117,13 +118,18 @@ struct ClipboardCardView: View {
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.instant), value: showHoverActions)
+            .overlay {
+                if let index = cmdBadgeIndex {
+                    commandOverlay(index)
+                }
+            }
             .onHover { isHovered = $0 }
             .onTapGesture {
                 handlePrimaryClick()
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(accessibilitySummary)
-            .accessibilityValue(isSelected ? L10n["card.selected"] : "")
+            .accessibilityValue(accessibilityCardValue)
             .accessibilityAddTraits(.isButton)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityAction {
@@ -185,7 +191,12 @@ struct ClipboardCardView: View {
     }
 
     private var showHoverActions: Bool {
-        isHovered && !isEditingFavoriteNote && !isFavoriteNoteHovered
+        cmdBadgeIndex == nil && isHovered && !isEditingFavoriteNote && !isFavoriteNoteHovered
+    }
+
+    private var accessibilityCardValue: String {
+        let selection = isSelected ? L10n["card.selected"] : nil
+        return [selection, cmdBadgeIndex.map { "⌘\($0)" }].compactMap { $0 }.joined(separator: ", ")
     }
 
     private var accessibilitySummary: String {
@@ -242,12 +253,6 @@ struct ClipboardCardView: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
                     .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.paste), value: didPaste)
             )
-            .overlay(alignment: .bottomTrailing) {
-                if let idx = cmdBadgeIndex {
-                    cmdBadge(idx)
-                        .transition(.scale(scale: 0.74, anchor: .bottomTrailing).combined(with: .opacity))
-                }
-            }
             .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
             .scaleEffect(reduceMotion ? 1 : (didPaste ? Local.Card.pasteScale : 1.0))
             .animation(
@@ -477,12 +482,6 @@ struct ClipboardCardView: View {
                 .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
                 .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.paste), value: didPaste)
         )
-        .overlay(alignment: .bottomTrailing) {
-            if let idx = cmdBadgeIndex {
-                cmdBadge(idx)
-                    .transition(.scale(scale: 0.74, anchor: .bottomTrailing).combined(with: .opacity))
-            }
-        }
         .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
         .scaleEffect(reduceMotion ? 1 : (didPaste ? Local.Card.pasteScale : 1.0))
         .animation(reduceMotion ? nil : .spring(response: UIConstants.Motion.fast, dampingFraction: UIConstants.Motion.pasteDamping), value: didPaste)
@@ -546,17 +545,19 @@ struct ClipboardCardView: View {
     }
 
 
-    /// ⌘+数字角标 — 按住 ⌘ 时在卡片右下角显示序号
-    private func cmdBadge(_ idx: Int) -> some View {
-        Text("\(idx)")
-            .font(.system(size: UIConstants.TypeSize.callout, weight: .heavy, design: .rounded))
-            .foregroundColor(PastryPalette.warmInk)
-            .frame(width: Local.Badge.countSize, height: Local.Badge.countSize)
-            .background(
-                RoundedRectangle(cornerRadius: Local.Badge.countCornerRadius, style: .continuous)
-                    .fill(PastryPalette.warmAccent)
-            )
-            .padding(Local.Badge.countPadding)
+    /// 按住 ⌘ 时只突出当前视口卡片的编号，不改变卡片的点击和拖拽行为。
+    private func commandOverlay(_ index: Int) -> some View {
+        let numberSize = presentation == .card ? Local.CommandOverlay.cardNumberSize : Local.CommandOverlay.compactNumberSize
+        return RoundedRectangle(cornerRadius: Local.Card.cornerRadius, style: .continuous)
+            .fill(PastryPalette.lightInk.opacity(reduceTransparency ? 1 : Local.CommandOverlay.scrimOpacity))
+            .overlay {
+                Text("\(index)")
+                    .font(.system(size: numberSize, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(PastryPalette.cream)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     // MARK: - 顶部栏（始终使用主题色背景）

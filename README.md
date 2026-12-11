@@ -51,7 +51,7 @@ Vibe 的产物，但细节经过实际使用打磨。布局参考了 [Paste](htt
 | 唤起 / 关闭面板 | `Command + Shift + V` |
 | 聚焦搜索 | 普通字符键（第一键不录入）或 `Command + F` |
 | 打开当前链接或文件 | `Command + O` |
-| 快速粘贴 | `Command + 1...9` |
+| 快速粘贴 | `Command + 1...9`（按住 `Command` 时，当前视口内的卡片居中显示大号数字） |
 | 切换全部 / 收藏标签 | `Command + Shift + P` |
 | 移动选择 | 方向键 |
 | 粘贴选中 | `Enter` |
