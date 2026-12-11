@@ -1020,10 +1020,11 @@ final class DatabaseManager {
 
     /// 删除单项
     @discardableResult
-    func delete(id: String) -> Bool {
+    func delete(id: String, includingFavorite: Bool = true) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        let sql = "DELETE FROM clips WHERE id = ?;"
+        let favoriteGuard = includingFavorite ? "" : " AND is_favorite = 0"
+        let sql = "DELETE FROM clips WHERE id = ?\(favoriteGuard);"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
             log.error("DELETE prepare 失败: \(self.lastError)")
@@ -1042,6 +1043,16 @@ final class DatabaseManager {
         }
         if changed > 0 { lastKey = nil }
         return rc == SQLITE_DONE && changed > 0
+    }
+
+    /// 只有能确认无任何历史时才允许清空系统剪贴板。
+    func isHistoryEmpty() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT 1 FROM clips LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     /// 清空全部

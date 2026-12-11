@@ -493,28 +493,35 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         return PinUpdateResult(requested: requested, completed: completed, failed: failed)
     }
 
-    /// 全选删除时，确认框只统计可删除的非收藏记录。
-    func nonFavoriteIDs(in ids: Set<UUID>) -> Set<UUID> {
-        Set(items.lazy.filter { !$0.isPinned && ids.contains($0.id) }.map(\.id))
+    func favoriteIDs(in ids: Set<UUID>) -> Set<UUID> {
+        Set(deletionCandidates(in: ids).values.lazy.filter(\.isPinned).map(\.id))
     }
 
-    /// 批量删除选中项。返回实际删除的记录 ID；启用收藏保护时按执行时的收藏状态跳过。
+    private func deletionCandidates(in ids: Set<UUID>) -> [UUID: ClipboardItem] {
+        // 全库搜索可能命中最近历史之外的记录；重叠时以最近列表中的状态为准。
+        var candidates: [UUID: ClipboardItem] = [:]
+        for item in filteredItems where ids.contains(item.id) { candidates[item.id] = item }
+        for item in items where ids.contains(item.id) { candidates[item.id] = item }
+        return candidates
+    }
+
+    /// 批量删除选中项，只有明确获准的收藏 ID 可以在仍是收藏时被删。
     @discardableResult
     func deleteSelected(
         _ ids: Set<UUID>,
         clearSystemClipboardWhenEmpty: Bool = true,
-        preservingFavorites: Bool = false
+        approvedFavoriteIDs: Set<UUID> = []
     ) -> Set<UUID> {
         var deletedIds = Set<UUID>()
         var deletedFavorite = false
 
         let monitor = usesDatabaseSearch ? ClipboardMonitor.shared : nil
         monitor?.suspend()
-        for id in ids {
-            guard let item = items.first(where: { $0.id == id }),
-                  !preservingFavorites || !item.isPinned else { continue }
+        for (id, item) in deletionCandidates(in: ids) {
+            let isApproved = approvedFavoriteIDs.contains(id)
+            guard !item.isPinned || isApproved else { continue }
             let deletedFromDatabase = !usesDatabaseSearch
-                || DatabaseManager.shared.delete(id: id.uuidString)
+                || DatabaseManager.shared.delete(id: id.uuidString, includingFavorite: isApproved)
             guard deletedFromDatabase else {
                 diagnosticsLog.error(
                     "删除剪贴板记录失败，保留界面中的卡片",
@@ -523,13 +530,14 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
                 )
                 continue
             }
-            items.removeAll { $0.id == id }
-            adjustAppCount(item.appName, by: -1)
             deletedIds.insert(id)
             if item.isPinned { deletedFavorite = true }
         }
 
-        if clearSystemClipboardWhenEmpty, !deletedIds.isEmpty, items.isEmpty {
+        removeHistoryItems(deletedIds)
+        if !deletedIds.isEmpty { filteredItems.removeAll { deletedIds.contains($0.id) } }
+        if clearSystemClipboardWhenEmpty, !deletedIds.isEmpty, items.isEmpty,
+           !usesDatabaseSearch || DatabaseManager.shared.isHistoryEmpty() {
             clearClipboard()
         }
 

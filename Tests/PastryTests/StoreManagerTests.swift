@@ -633,26 +633,39 @@ final class StoreManagerTests: XCTestCase {
             clearClipboard: { clipboardClearCount += 1 }
         )
 
-        let targets = store.nonFavoriteIDs(in: [favorite.id, newlyPinned.id, ordinary.id])
-        XCTAssertEqual(targets, [newlyPinned.id, ordinary.id])
+        let targets: Set<UUID> = [favorite.id, newlyPinned.id, ordinary.id]
+        XCTAssertEqual(store.favoriteIDs(in: targets), [favorite.id])
         XCTAssertTrue(store.togglePin(newlyPinned))
 
-        XCTAssertEqual(store.deleteSelected(targets, preservingFavorites: true), [ordinary.id])
+        XCTAssertEqual(store.deleteSelected(targets), [ordinary.id])
         XCTAssertEqual(Set(store.filteredItems.map(\.id)), [favorite.id, newlyPinned.id])
         XCTAssertEqual(clipboardClearCount, 0)
     }
 
-    func testDeleteSelectedRemovesPinnedByDefault() {
-        store = makeStoreWithItems([
-            ("pinned", .text, "Safari", true, 0),
-            ("normal", .text, "Chrome", false, 0),
-        ])
+    func testDeleteSelectedRemovesConfirmedFavoritesAndClearsEmptyClipboard() {
+        var clipboardClearCount = 0
+        let favorite = ClipboardItem(content: "favorite", sourceFormat: .text, isPinned: true)
+        let normal = ClipboardItem(content: "normal", sourceFormat: .text)
+        store = StoreManager(items: [favorite, normal], clearClipboard: { clipboardClearCount += 1 })
 
-        let ids = Set(store.filteredItems.map { $0.id })
-        let deletedIds = store.deleteSelected(ids)
+        let ids = Set(store.filteredItems.map(\.id))
+        let deletedIds = store.deleteSelected(ids, approvedFavoriteIDs: store.favoriteIDs(in: ids))
 
         XCTAssertEqual(deletedIds, ids)
         XCTAssertTrue(store.filteredItems.isEmpty)
+        XCTAssertEqual(clipboardClearCount, 1)
+    }
+
+    func testDeleteSelectedDoesNotDeleteNewlyPinnedItemsOnConfirmation() {
+        let favorite = ClipboardItem(content: "favorite", sourceFormat: .text, isPinned: true)
+        let newlyPinned = ClipboardItem(content: "newly pinned", sourceFormat: .text)
+        store = StoreManager(items: [favorite, newlyPinned])
+        let ids: Set<UUID> = [favorite.id, newlyPinned.id]
+        let approved = store.favoriteIDs(in: ids)
+        XCTAssertTrue(store.togglePin(newlyPinned))
+
+        XCTAssertEqual(store.deleteSelected(ids, approvedFavoriteIDs: approved), [favorite.id])
+        XCTAssertEqual(store.items.map(\.id), [newlyPinned.id])
     }
 
     func testDeleteSelectedRemovesMultiple() {

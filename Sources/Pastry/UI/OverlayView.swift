@@ -458,7 +458,7 @@ struct OverlayView: View {
                 )
             }
             .onReceive(NotificationCenter.default.publisher(for: .overlayAlertCancel)) { _ in
-                cancelDeleteConfirm()
+                dismissDeleteConfirm()
             }
     }
 
@@ -532,10 +532,7 @@ struct OverlayView: View {
     }
 
     private func handleConfirmPaste() {
-        if showDeleteConfirm {
-            confirmDeleteSelected()
-            return
-        }
+        guard !showDeleteConfirm else { return }
         let ids = selection.selectedIds
         guard !ids.isEmpty else {
             SoundFeedback.invalidAction()
@@ -793,22 +790,24 @@ struct OverlayView: View {
     private struct DeletionRequest {
         let ids: Set<UUID>
         let clearSystemClipboardWhenEmpty: Bool
-        let preservingFavorites: Bool
+        let favoriteIDs: Set<UUID>
+
+        var isMixed: Bool { !favoriteIDs.isEmpty && favoriteIDs.count < ids.count }
     }
 
     private var showDeleteConfirm: Bool { pendingDeletion != nil }
 
-    private func deleteSelected(_ request: DeletionRequest) {
+    private func deleteSelected(_ request: DeletionRequest, includeFavorites: Bool) {
         let previousIDs = visibleItems.map(\.id)
         let deletedIDs = store.deleteSelected(
-            request.ids,
+            includeFavorites ? request.ids : request.ids.subtracting(request.favoriteIDs),
             clearSystemClipboardWhenEmpty: request.clearSystemClipboardWhenEmpty,
-            preservingFavorites: request.preservingFavorites
+            approvedFavoriteIDs: includeFavorites ? request.favoriteIDs : []
         )
         guard !deletedIDs.isEmpty else { return }
         let remaining = visibleItems
         let remainingIDs = remaining.map(\.id)
-        guard !request.preservingFavorites, request.ids.count == 1, let deletedID = deletedIDs.first,
+        guard request.ids.count == 1, let deletedID = deletedIDs.first,
               previousIDs.contains(deletedID), !remainingIDs.contains(deletedID) else {
             selectFirstVisibleCard()
             return
@@ -831,13 +830,15 @@ struct OverlayView: View {
         }
     }
 
-    private func confirmDeleteSelected() {
+    private func resolveDeleteConfirm(includeFavorites: Bool) {
         guard let request = pendingDeletion else { return }
-        deleteSelected(request)
-        cancelDeleteConfirm()
+        dismissDeleteConfirm()
+        if includeFavorites || request.isMixed {
+            deleteSelected(request, includeFavorites: includeFavorites)
+        }
     }
 
-    private func cancelDeleteConfirm() {
+    private func dismissDeleteConfirm() {
         pendingDeletion = nil
         NotificationCenter.default.post(name: .overlayAlertActive,
                                         object: nil,
@@ -846,21 +847,14 @@ struct OverlayView: View {
 
     /// - Parameter clearSystemClipboardWhenEmpty: 键盘 / 工具栏为 true；右键为 false（保留 ⌘V 内容）。
     private func requestDelete(ids: Set<UUID>, clearSystemClipboardWhenEmpty: Bool = true) {
-        let preservingFavorites = store.pinTab == .all
-            && ids == selection.selectedIds
-            && selection.isEntireSelection(visibleItems: visibleItems)
-        let targets = preservingFavorites ? store.nonFavoriteIDs(in: ids) : ids
-        guard !targets.isEmpty else {
-            SoundFeedback.invalidAction()
-            return
-        }
+        guard !showDeleteConfirm, !ids.isEmpty else { return }
         let request = DeletionRequest(
-            ids: targets,
+            ids: ids,
             clearSystemClipboardWhenEmpty: clearSystemClipboardWhenEmpty,
-            preservingFavorites: preservingFavorites
+            favoriteIDs: store.favoriteIDs(in: ids)
         )
-        guard DeleteConfirmationPreference.requiresConfirmation else {
-            deleteSelected(request)
+        guard !request.favoriteIDs.isEmpty || DeleteConfirmationPreference.requiresConfirmation else {
+            deleteSelected(request, includeFavorites: false)
             return
         }
 
@@ -876,25 +870,21 @@ struct OverlayView: View {
         ConfirmationOverlay(
             title: L10n["delete.confirm_title"],
             message: deleteConfirmMessage(for: request),
-            cancelTitle: L10n["delete.confirm_cancel"],
-            confirmTitle: L10n["delete.confirm_ok"],
-            onCancel: cancelDeleteConfirm,
-            onConfirm: confirmDeleteSelected
+            cancelTitle: L10n[request.isMixed ? "delete.keep_favorites" : "delete.confirm_cancel"],
+            confirmTitle: L10n[request.isMixed ? "delete.confirm_delete_all" : "delete.confirm_ok"],
+            onCancel: { resolveDeleteConfirm(includeFavorites: false) },
+            onConfirm: { resolveDeleteConfirm(includeFavorites: true) },
+            onDismiss: dismissDeleteConfirm
         )
         .animation(.easeOut(duration: UIConstants.Motion.fast), value: showDeleteConfirm)
     }
 
     private func deleteConfirmMessage(for request: DeletionRequest) -> String {
-        if request.preservingFavorites {
-            return L10n["delete.confirm_msg_preserving_favorites", store.nonFavoriteIDs(in: request.ids).count]
+        if request.isMixed {
+            return L10n["delete.confirm_msg_preserving_favorites", request.favoriteIDs.count]
         }
-        let favoriteCount = store.items.reduce(into: 0) { count, item in
-            if request.ids.contains(item.id), item.isPinned {
-                count += 1
-            }
-        }
-        if favoriteCount > 0 {
-            return L10n["delete.confirm_msg_with_favorites", request.ids.count, favoriteCount]
+        if !request.favoriteIDs.isEmpty {
+            return L10n["delete.confirm_msg_with_favorites", request.ids.count, request.favoriteIDs.count]
         }
         return L10n["delete.confirm_msg", request.ids.count]
     }

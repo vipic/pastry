@@ -27,6 +27,19 @@ final class DatabaseManagerTests: XCTestCase {
         }
     }
 
+    func testUnapprovedDeletionProtectsPinnedRowsInDatabase() {
+        let favorite = makeItem(content: "favorite", pinned: true)
+        let normal = makeItem(content: "normal")
+        XCTAssertTrue(db.isHistoryEmpty())
+        assertInserted(favorite)
+        assertInserted(normal)
+        XCTAssertTrue(db.delete(id: normal.id.uuidString, includingFavorite: false))
+        XCTAssertFalse(db.delete(id: favorite.id.uuidString, includingFavorite: false))
+        XCTAssertFalse(db.isHistoryEmpty())
+        XCTAssertTrue(db.delete(id: favorite.id.uuidString, includingFavorite: true))
+        XCTAssertTrue(db.isHistoryEmpty())
+    }
+
     func testUnreadableDatabaseIsLeftUntouched() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -3829,6 +3829,28 @@
         }
       }
     },
+    "delete.keep_favorites": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "保留收藏" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Keep Favorites" }
+        }
+      }
+    },
+    "delete.confirm_delete_all": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "全部删除" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Delete All" }
+        }
+      }
+    },
     "delete.confirm_msg": {
       "extractionState": "manual",
       "localizations": {
@@ -3852,13 +3874,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "确定删除 %lld 条记录吗？收藏将保留。"
+            "value": "所选记录中包含 %lld 条收藏。选择「保留收藏」只删除其他所选记录；选择「全部删除」也会删除收藏。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete %lld items? Favorites will be kept."
+            "value": "Your selection includes %lld favorite(s). Keep Favorites deletes only the other selected items. Delete All also deletes the favorites."
           }
         }
       }

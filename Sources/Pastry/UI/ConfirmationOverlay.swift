@@ -26,6 +26,7 @@ struct ConfirmationOverlay: View {
     let confirmTitle: String
     let onCancel: () -> Void
     let onConfirm: () -> Void
+    let onDismiss: () -> Void
     @FocusState private var focusedButton: ButtonKind?
 
     var body: some View {
@@ -33,7 +34,7 @@ struct ConfirmationOverlay: View {
             Color.black.opacity(Local.Confirmation.scrimOpacity)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture(perform: onCancel)
+                .onTapGesture(perform: onDismiss)
 
             VStack(alignment: .leading, spacing: 14) {
                 Text(title)
@@ -70,7 +71,7 @@ struct ConfirmationOverlay: View {
                 }
             }
             .padding(Local.Confirmation.contentPadding)
-            .frame(width: Local.Confirmation.cardWidth)
+            .frame(maxWidth: Local.Confirmation.cardWidth)
             .background(confirmationCardChrome)
             .clipShape(RoundedRectangle(cornerRadius: Local.Confirmation.cornerRadius, style: .continuous))
             .overlay(
@@ -89,6 +90,7 @@ struct ConfirmationOverlay: View {
                 x: 0,
                 y: UIConstants.Shadow.Floating.secondaryY
             )
+            .padding(.horizontal, Local.Confirmation.contentPadding)
         }
         .onAppear {
             focusedButton = .secondary
