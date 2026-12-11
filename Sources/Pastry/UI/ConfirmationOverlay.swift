@@ -27,6 +27,7 @@ struct ConfirmationOverlay: View {
     let onCancel: () -> Void
     let onConfirm: () -> Void
     let onDismiss: () -> Void
+    @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focusedButton: ButtonKind?
 
     var body: some View {
@@ -54,6 +55,7 @@ struct ConfirmationOverlay: View {
                         .focusable()
                         .focused($focusedButton, equals: .secondary)
                         .accessibilityIdentifier(AccessibilityIdentifiers.Overlay.deleteCancelButton)
+                        .onKeyPress(keys: [.leftArrow, .rightArrow], action: moveButtonFocus)
                         .onKeyPress(.return) {
                             onCancel()
                             return .handled
@@ -64,6 +66,7 @@ struct ConfirmationOverlay: View {
                         .focusable()
                         .focused($focusedButton, equals: .destructive)
                         .accessibilityIdentifier(AccessibilityIdentifiers.Overlay.deleteConfirmButton)
+                        .onKeyPress(keys: [.leftArrow, .rightArrow], action: moveButtonFocus)
                         .onKeyPress(.return) {
                             onConfirm()
                             return .handled
@@ -95,6 +98,15 @@ struct ConfirmationOverlay: View {
         .onAppear {
             focusedButton = .secondary
         }
+    }
+
+    private func moveButtonFocus(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
+            return .ignored
+        }
+        let towardTrailing = (press.key == .rightArrow) == (layoutDirection == .leftToRight)
+        focusedButton = towardTrailing ? .destructive : .secondary
+        return .handled
     }
 
     /// 与托盘同系：hud 磨砂 + sidebar 着色。

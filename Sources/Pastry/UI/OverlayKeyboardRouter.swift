@@ -112,7 +112,7 @@ final class OverlayKeyboardRouter {
             return nil
         }
 
-        // 弹窗活跃：仅消费 Delete，Enter 与 Tab 交给当前焦点控件（Esc 已在上方处理）。
+        // 弹窗活跃：仅消费 Delete；方向键、Enter 和 Tab 交给当前焦点控件。
         if isAlertActive() {
             if Self.shouldConsumeAlertKeyDown(keyCode: event.keyCode) {
                 return nil
