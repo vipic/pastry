@@ -27,7 +27,7 @@ enum UpdateState {
     case error(String)
 }
 
-// MARK: - 更新窗口视图（Up-to-date / Update Available 两态共用）
+// MARK: - 更新窗口视图
 
 struct UpdateView: View {
     @AppStorage(UserDefaultsKeys.language) private var language = ""
@@ -64,8 +64,8 @@ struct UpdateView: View {
                     .padding(.bottom, 16)
             }
 
-            // 更新日志
-            if case .updateAvailable = state {
+            // 保持同一个滚动区，开始下载时不重置更新说明的位置。
+            if showsReleaseNotes {
                 changelogSection(releaseNotes ?? "")
                     .padding(.bottom, 24)
             }
@@ -191,6 +191,15 @@ struct UpdateView: View {
     }
 
     // MARK: - 更新日志
+
+    private var showsReleaseNotes: Bool {
+        switch state {
+        case .updateAvailable, .downloading, .installing:
+            return true
+        default:
+            return false
+        }
+    }
 
     private func changelogSection(_ notes: String) -> some View {
         let content = notes.trimmingCharacters(in: .whitespacesAndNewlines)

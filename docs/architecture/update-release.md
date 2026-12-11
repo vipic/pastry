@@ -11,7 +11,7 @@
 ## 更新数据流
 
 1. `checkOutcome` 区分 skipped、failed、upToDate 和 updateAvailable。非强制检查受 24 小时间隔限制；开发构建默认跳过，明确允许时可检查。
-2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。仅成功检查推进缓存。菜单栏和通用设置显式打开同一个 `UpdateSession` 窗口并强制检查；失败时显示原因和手动下载入口，已是最新时不提供安装按钮；有新版时展示说明，确认后才下载。关窗取消会话，取消的下载不进入安装。
+2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。仅成功检查推进缓存。菜单栏和通用设置显式打开同一个 `UpdateSession` 窗口并强制检查；失败时显示原因和手动下载入口，已是最新时不提供安装按钮；有新版时展示说明，确认后才下载。更新说明的滚动区在下载和安装准备期间保持显示；下载进度条位于说明下方。关窗取消会话，取消的下载不进入安装。
 3. `StreamingDownloadDelegate` 经 ephemeral URLSession 将 HTTPS 数据流写入独占创建的 `0600` 随机临时文件，按预计大小计算进度并执行字节上限。此下载器不是预览模块的 `BoundedRemoteResourceLoader`。
 4. `applyUpdate` 用 `mkdtemp` 创建每次安装独立的 `0700` 临时目录，移入 DMG 后预检候选 App 签名，拒绝签名验证失败或 ad-hoc 包。预检或 helper 启动失败时由当前进程清理；成功交接后由 helper 的 EXIT trap 清理暂存文件和目录。
 5. `UpdateInstallScriptBuilder` 对外部路径做 shell quoting、限制版本字符串。生成的脚本直接作为参数交给 `/bin/bash`，不用临时脚本文件，不继承调用方的 shell 初始化环境；helper 在退出后再次挂载，检查正式 bundle ID、预期版本、签名和身份连续性。读不到旧 App 的 designated requirement 时直接拒绝更新（fail-closed），不退化为「只校验签名有效性」。
