@@ -16,7 +16,6 @@ enum UIConstants {
     enum Control {
         static let iconButtonSize: CGFloat = 28
         static let microIconSize: CGFloat = 12
-        static let progressTrackHeight: CGFloat = 6
     }
 
     /// 5 档动效时长：0.10 / 0.15 / 0.22 / 0.28 / 0.50，spring damping 统一 0.85（paste 例外）

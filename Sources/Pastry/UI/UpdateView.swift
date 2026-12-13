@@ -12,6 +12,7 @@ private enum Local {
         static let statusIconSize: CGFloat = 18
         static let windowWidth: CGFloat = 420
         static let notesHeight: CGFloat = 140
+        static let progressSpace: CGFloat = 32
     }
 }
 
@@ -67,7 +68,7 @@ struct UpdateView: View {
             // 保持同一个滚动区，开始下载时不重置更新说明的位置。
             if showsReleaseNotes {
                 changelogSection(releaseNotes ?? "")
-                    .padding(.bottom, 24)
+                progressSlot
             }
 
             // 按钮区
@@ -207,12 +208,13 @@ struct UpdateView: View {
             Text(L10n["update.whats_new"])
                 .font(.system(size: UIConstants.TypeSize.label, weight: .semibold))
                 .foregroundColor(.secondary)
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: true) {
                 Text(verbatim: content.isEmpty ? L10n["settings.version.no_release_notes"] : content)
                     .font(.system(size: UIConstants.TypeSize.body))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .frame(height: Local.Update.notesHeight)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -232,30 +234,25 @@ struct UpdateView: View {
                     .buttonStyle(SecondaryButtonStyle())
             }
 
-        case .updateAvailable:
+        case .updateAvailable, .downloading, .installing:
             HStack(spacing: 10) {
+                if let progress = downloadProgress {
+                    Text("\(L10n["update.downloading"]) \(Int(progress * 100))%")
+                        .font(.system(size: UIConstants.TypeSize.callout))
+                        .monospacedDigit()
+                        .foregroundColor(.secondary)
+                }
                 Spacer()
                 Button(L10n["update.cancel"]) { onCancel?() }
                     .buttonStyle(SecondaryButtonStyle())
                 Button(L10n["update.update_btn"]) { onUpdate?() }
                     .buttonStyle(PastryPrimaryButtonStyle())
+                    .disabled(downloadProgress != nil)
+                    .opacity(downloadProgress == nil ? 1 : UIConstants.OnLight.textTertiary)
             }
-
-        case .downloading:
-            VStack(spacing: 10) {
-                progressBar
-                Text(L10n["update.downloading"])
-                    .font(.system(size: UIConstants.TypeSize.callout))
-                    .foregroundColor(.secondary)
-                HStack {
-                    Spacer()
-                    Button(L10n["update.cancel"]) { onCancel?() }
-                        .buttonStyle(SecondaryButtonStyle())
-                }
-            }
-
-        case .installing:
-            EmptyView()
+            .disabled(isInstalling)
+            .opacity(isInstalling ? 0 : 1)
+            .accessibilityHidden(isInstalling)
 
         case .checking:
             EmptyView()
@@ -272,29 +269,28 @@ struct UpdateView: View {
 
     // MARK: - 进度条
 
-    private var progressBar: some View {
-        VStack(spacing: 6) {
-            if case .downloading(let progress) = state {
-                let clampedProgress = min(max(progress, 0), 1)
-                let visibleProgress = max(clampedProgress, 0.02)
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: UIConstants.Radius.sm)
-                            .fill(Color.primary.opacity(UIConstants.OnLight.fillSoft))
-                            .frame(height: UIConstants.Control.progressTrackHeight)
-                        RoundedRectangle(cornerRadius: UIConstants.Radius.sm)
-                            .fill(updateAccent)
-                            .frame(width: geo.size.width * CGFloat(visibleProgress), height: UIConstants.Control.progressTrackHeight)
-                    }
-                }
-                .frame(height: UIConstants.Control.progressTrackHeight)
+    private var downloadProgress: Double? {
+        guard case .downloading(let progress) = state else { return nil }
+        return min(max(progress, 0), 1)
+    }
 
-                Text("\(Int(clampedProgress * 100))%")
-                    .font(.system(size: UIConstants.TypeSize.callout, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .monospacedDigit()
+    private var isInstalling: Bool {
+        if case .installing = state { return true }
+        return false
+    }
+
+    // 间距始终参与布局，进度条只在这段间距的中央绘制。
+    private var progressSlot: some View {
+        Color.clear
+            .frame(height: Local.Update.progressSpace)
+            .overlay {
+                if let progress = downloadProgress {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .tint(updateAccent)
+                        .accessibilityLabel(L10n["update.downloading"])
+                }
             }
-        }
     }
 }
 
