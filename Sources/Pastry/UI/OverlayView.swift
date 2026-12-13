@@ -410,12 +410,12 @@ struct OverlayView: View {
                 updateLayoutForCurrentScreen()
             }
             // 单卡删除已经更新选择；其余结果变化仍从列表首项开始。
-            .onChange(of: store.filteredItems.map(\.id)) { _, newIDs in
+            .onChange(of: store.filteredOrder.ids) { _, newIDs in
                 let keepsSelection = singleDeletionResultIDs == newIDs
                 singleDeletionResultIDs = nil
                 if !keepsSelection { selectFirstVisibleCard() }
             }
-            .onReceive(store.$items) { _ in
+            .onChange(of: store.availableApps) { _, _ in
                 prefetchAvailableAppIcons()
             }
             .onReceive(NotificationCenter.default.publisher(for: .overlayMoveCursor)) { note in
@@ -545,7 +545,7 @@ struct OverlayView: View {
         if selected.count == 1 {
             Task { await OverlayPanelManager.shared.hideAndPaste(selected[0]) }
         } else {
-            OverlayPanelManager.shared.hideAndPasteMultiple(selected)
+            Task { await OverlayPanelManager.shared.hideAndPasteMultiple(selected) }
         }
     }
 
@@ -660,13 +660,12 @@ struct OverlayView: View {
             SoundFeedback.invalidAction()
             return
         }
-        let itemsByID = Dictionary(uniqueKeysWithValues: visibleItems.map { ($0.id, $0) })
-        let shortcutItems = commandShortcutIds.compactMap { itemsByID[$0] }
-        guard idx > 0, idx <= shortcutItems.count else {
+        guard idx > 0, idx <= commandShortcutIds.count,
+              let position = store.filteredOrder.positions[commandShortcutIds[idx - 1]] else {
             SoundFeedback.invalidAction()
             return
         }
-        let item = shortcutItems[idx - 1]
+        let item = visibleItems[position]
         DeveloperDiagnostics.record(DiagnosticsEvent.pasteCmdNumber)
         Task { await OverlayPanelManager.shared.hideAndPaste(item) }
     }
@@ -1723,12 +1722,19 @@ struct OverlayView: View {
             .scaleEffect(y: visible ? 1 : 0.75, anchor: .center)
     }
 
+    private func updateCommandShortcuts(_ ids: [UUID]) {
+        let shortcuts = OverlayInteractionModel.commandShortcutItemIDs(
+            order: store.filteredOrder, viewportItemIDs: ids
+        )
+        if commandShortcutIds != shortcuts { commandShortcutIds = shortcuts }
+    }
+
     @ViewBuilder
     private func cardList(_ items: [ClipboardItem]) -> some View {
         if isHorizontalLayout {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: UIConstants.Overlay.cardSpacing) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                    ForEach(items.enumerated(), id: \.element.id) { idx, item in
                         cardView(item, index: idx)
                             .id(item.id)
                     }
@@ -1739,10 +1745,7 @@ struct OverlayView: View {
             }
             .scrollPosition($stripScrollPosition)
             .onScrollTargetVisibilityChange(idType: UUID.self) { ids in
-                commandShortcutIds = OverlayInteractionModel.commandShortcutItemIDs(
-                    orderedItemIDs: items.map(\.id),
-                    viewportItemIDs: ids
-                )
+                updateCommandShortcuts(ids)
             }
             .onScrollGeometryChange(for: StripScrollGeometry.self) { geometry in
                 StripScrollGeometry(
@@ -1782,7 +1785,7 @@ struct OverlayView: View {
         } else {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: UIConstants.Overlay.cardSpacing) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                    ForEach(items.enumerated(), id: \.element.id) { idx, item in
                         cardView(item, index: idx)
                             .frame(maxWidth: .infinity)
                             .clipped()
@@ -1795,10 +1798,7 @@ struct OverlayView: View {
             .scrollPosition($sideScrollPosition)
             .frame(maxWidth: Local.Overlay.compactListMaxWidth)
             .onScrollTargetVisibilityChange(idType: UUID.self) { ids in
-                commandShortcutIds = OverlayInteractionModel.commandShortcutItemIDs(
-                    orderedItemIDs: items.map(\.id),
-                    viewportItemIDs: ids
-                )
+                updateCommandShortcuts(ids)
             }
             .animation(nil, value: items.count)
             .onAppear {
@@ -1824,7 +1824,7 @@ struct OverlayView: View {
     @ViewBuilder
     private func cardView(_ item: ClipboardItem, index: Int) -> some View {
         let isInMultiSelection = selection.selectedIds.count > 1 && selection.selectedIds.contains(item.id)
-        let insertRole = Self.cardInsertRole(for: item.id, animation: store.insertAnimation)
+        let insertRole = Self.cardInsertRole(for: item.id, index: index, animation: store.insertAnimation)
         ClipboardCardView(
             item: item,
             isSelected: selection.selectedIds.contains(item.id),
@@ -1890,15 +1890,15 @@ struct OverlayView: View {
 
     private static func cardInsertRole(
         for id: UUID,
+        index: Int,
         animation: ClipboardInsertAnimation?
     ) -> CardInsertAppearance.Role {
         guard let animation else { return .none }
         if id == animation.newID {
-            return animation.promoteFromIndex > 0
-                ? .flyingIn(steps: animation.promoteFromIndex)
-                : .fadingIn
+            if let steps = animation.promoteFromIndex, steps > 0 { return .flyingIn(steps: steps) }
+            return .fadingIn
         }
-        if animation.shiftingIDs.contains(id) {
+        if index <= (animation.promoteFromIndex ?? Int.max) {
             return .shiftingBack
         }
         return .none

@@ -79,14 +79,17 @@ for line in lines:
                 groups[t][key].append(fields[key])
     elif t == "paste":
         for key in ("accessibilityCheck", "clipboardWrite", "activateApp", "orderOut",
-                    "simulatePaste", "eventSource", "eventCreate", "eventPost", "total"):
+                    "simulatePaste", "eventSource", "eventCreate", "eventPost", "finish", "total"):
             if key in fields:
                 groups[t][key].append(fields[key])
     elif t == "pasteMulti":
         for key in ("accessibilityCheck", "writeText", "activateApp", "orderOut",
-                    "simulatePaste", "eventSource", "eventCreate", "eventPost", "total"):
+                    "simulatePaste", "eventSource", "eventCreate", "eventPost", "finish", "total"):
             if key in fields:
                 groups[t][key].append(fields[key])
+
+    elif t == "pasteHistory" and "total" in fields:
+        groups[t]["total"].append(fields["total"])
 
 print()
 print("═══ 性能统计（perf.log）═══")
@@ -94,7 +97,7 @@ print()
 print(f"总条目: {len(lines)}  (panel: {type_counts.get('panel',0)}, paste: {type_counts.get('paste',0)}, pasteMulti: {type_counts.get('pasteMulti',0)})")
 print()
 
-for t in ("panel", "paste", "pasteMulti"):
+for t in ("panel", "paste", "pasteMulti", "pasteHistory"):
     if t not in groups:
         continue
     g = groups[t]
@@ -102,6 +105,7 @@ for t in ("panel", "paste", "pasteMulti"):
         "panel": "面板启动",
         "paste": "卡片粘贴",
         "pasteMulti": "多选粘贴",
+        "pasteHistory": "粘贴历史异步提交与列表更新",
     }
     field_labels = {
         "hotkeyDispatch":  "  快捷键→主线程调度",
@@ -119,6 +123,7 @@ for t in ("panel", "paste", "pasteMulti"):
         "eventSource":     "    CGEventSource 创建",
         "eventCreate":     "    ⌘V 事件构造",
         "eventPost":       "    ⌘V 事件投递",
+        "finish":          "  主线程收尾",
         "total":           "  总耗时",
     }
     print(f"── {label_map.get(t, t)} ──")

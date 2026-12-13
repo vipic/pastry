@@ -605,6 +605,27 @@ final class DatabaseManagerTests: XCTestCase {
         // content 长度: 1 + 2 + 3 = 6 bytes → 6/1024 = 0 KB（整数除法）
     }
 
+    func testBatchPastePreservesFullContentAndCommitsInSelectionOrder() throws {
+        let a = makeItem(content: String(repeating: "长文本", count: 600), pinned: true)
+        let b = makeItem(content: "second")
+        assertInserted(a)
+        assertInserted(b)
+        let ids = [b.id, a.id]
+        let texts = try XCTUnwrap(db.fullContents(ids: ids))
+        XCTAssertEqual(ids.compactMap { texts[$0] }, [b.content, a.content])
+        XCTAssertEqual(db.fullContents(ids: []), [:])
+        XCTAssertNil(db.fullContents(ids: [a.id, UUID()]))
+        XCTAssertNil(db.recordPaste(ids: [b.id, UUID()]))
+        XCTAssertEqual(db.items(ids: [b.id]).first?.displayCount, b.displayCount)
+        let changes = try XCTUnwrap(db.recordPaste(ids: ids))
+        XCTAssertEqual(changes.map(\.id), ids)
+        XCTAssertLessThan(changes[0].timestamp, changes[1].timestamp)
+        let saved = db.recent()
+        XCTAssertEqual(saved.map(\.id), ids.reversed())
+        XCTAssertEqual(saved.map(\.displayCount), [a.displayCount + 1, b.displayCount + 1])
+        XCTAssertTrue(saved[0].isPinned)
+    }
+
     // MARK: - bumpTimestamp
 
     func testBumpTimestampMovesToTop() {

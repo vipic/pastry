@@ -31,6 +31,46 @@ final class StoreManagerTests: XCTestCase {
         store = nil
     }
 
+    func testPasteUpdatesCurrentItemsWithoutReplacingMetadataOrFilters() {
+        let a = ClipboardItem(content: "a", sourceFormat: .text, appName: "A", isPinned: true)
+        let b = ClipboardItem(content: "b", sourceFormat: .html, appName: "B")
+        let c = ClipboardItem(content: "c", sourceFormat: .text, favoriteNote: "备注")
+        store = StoreManager(items: [a, b, c])
+        let now = Date()
+        store.typeFilter = .text
+        XCTAssertEqual(store.filteredOrder.ids, [a.id, c.id])
+        XCTAssertTrue(store.applyPaste([
+            .init(id: b.id, timestamp: now, displayCount: 3),
+            .init(id: c.id, timestamp: now.addingTimeInterval(1), displayCount: 2)
+        ]))
+        XCTAssertEqual(store.items.map(\.id), [c.id, b.id, a.id])
+        XCTAssertEqual(store.filteredOrder.ids, [c.id, a.id])
+        XCTAssertEqual(store.filteredOrder.positions[a.id], 1)
+        XCTAssertEqual(store.items[0].favoriteNote, "备注")
+        XCTAssertEqual(store.items[1].displayCount, 3)
+        XCTAssertEqual(store.availableApps, ["A", "B"])
+        XCTAssertTrue(store.applyPaste([.init(id: a.id, timestamp: now.addingTimeInterval(2), displayCount: 4)]))
+        XCTAssertEqual(store.filteredItems.map(\.id), [a.id, c.id])
+        XCTAssertEqual(store.items.first?.displayCount, 4)
+        XCTAssertTrue(store.items[0].isPinned)
+        XCTAssertFalse(store.applyPaste([.init(id: UUID(), timestamp: now, displayCount: 1)]))
+        XCTAssertEqual(store.items.count, 3)
+    }
+
+    func testSearchKeepsRankAndAddsSubstringMatchesOnlyOnce() {
+        let a = ClipboardItem(content: "Match", sourceFormat: .text)
+        let b = ClipboardItem(content: "substringMATCH", sourceFormat: .text)
+        let c = ClipboardItem(content: "c", sourceFormat: .html, appName: "Match")
+        let d = ClipboardItem(content: "d", sourceFormat: .text, favoriteNote: "match")
+        let filters = StoreManager.SearchFilterSnapshot(
+            query: "MATCH", pinTab: .all, typeFilter: .text, urlFilter: false, appFilter: nil,
+            handoffFilter: false, noteFilter: .any, dateRange: nil
+        )
+        let results = StoreManager.filteredResults(base: [a], recentItems: [b, c, a, d],
+                                                   filters: filters, searchedInDatabase: true)
+        XCTAssertEqual(results.map(\.id), [a.id, b.id, d.id])
+    }
+
     // MARK: - 辅助方法
 
     private func makeStoreWithItems(_ specs: [(content: String, type: SourceFormat, app: String?, pinned: Bool, daysAgo: Int)]) -> StoreManager {

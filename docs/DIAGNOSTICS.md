@@ -44,7 +44,7 @@ mise run logs:publish -- --full
 ```
 
 - `runtime.jsonl`：结构化事件，每行一个 JSON 对象，包含时间、session ID、运行 `context`、level、category、event、message、可选 duration 和 metadata。
-- `perf.log`：供 `scripts/bench.sh --report`（正式版）或 `--report-dev`（开发版）使用的面板与粘贴性能样本；每条新样本包含运行 `context`。
+- `perf.log`：供 `scripts/bench.sh --report`（正式版）或 `--report-dev`（开发版）使用的面板与粘贴性能样本；每条新样本包含运行 `context`。粘贴总耗时包含投递后恢复监听和面板的主线程收尾（finish）。pasteHistory 单独记录从历史更新入队到常规增量合并完成的时间，两项可能重叠。
 - `usage.json`：功能使用累计次数、记录起始时间、按 UTC 日期及运行 `context` 拆分的次数，不包含操作内容。
 
 运行上下文固定为 `normal`、`development`、`release_smoke`。开发版按 `.dev` bundle id 或 `-dev` 版本号自动识别；正式 DMG 烟测通过启动参数标记，不再混入正常使用统计。`usage.json` v1 升级时保留既有累计次数；旧次数无法追溯到日期或上下文，因此 `dailyCountsStartedAt` 只标记可归因统计的起点。

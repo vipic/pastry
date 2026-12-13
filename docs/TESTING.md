@@ -164,13 +164,15 @@ mise run bench -- --baseline
 mise run bench -- --diff
 ```
 
-单独测量历史数据库热路径（500 / 5,000 条合成历史，插入大段 HTML，输出写入及最近列表加载 p95）：
+单独测量 500 / 1,000 / 5,000 条合成历史的写入、最近列表加载、关键词搜索和 100 条文本批量读取及历史更新 p95，并测试独立剪贴板与图片缓存：
 
 ```bash
-PASTRY_HISTORY_BENCHMARK=1 mise run test -- --filter HistoryPerformanceTests
+PASTRY_HISTORY_BENCHMARK=1 mise run test -- -c release -Xswiftc -Osize --filter HistoryPerformanceTests
 ```
 
-基准只使用隔离临时数据库，不读取真实历史或剪贴板；常规 `check` 默认跳过。对比旧版每次复制刷统计的路径时，在旧版本运行同一用例并额外设 `PASTRY_BENCH_INCLUDE_STATS=1`。结果不含保留批次、剪贴板读取、队列等待或 SwiftUI 渲染，不能代替真实操作时的主线程阻塞、复制到卡片显示和滚动内存峰值。
+基准只使用隔离临时数据库、临时图片目录和独立剪贴板，常规 check 默认跳过。搜索测量高命中词的数据库查询与内存合并，批量粘贴测量完整正文读取、事务提交与内存更新，不含系统投递。资源基准报告 1,000 次无变化查询的平均微秒数、20 次合成 4K PNG 保存的 p95，以及保存前后测试进程的常驻内存历史峰值（MiB）。峰值包括测试框架和样本生成，不能推算应用空闲 CPU、能耗或单次图片分配量。
+
+对比旧版每次复制刷统计的路径时，在旧版本运行同一用例并额外设 `PASTRY_BENCH_INCLUDE_STATS=1`。历史数据库结果不含保留批次、系统剪贴板读取、队列等待或 SwiftUI 渲染，不能代替真实操作时的主线程阻塞、复制到卡片显示和滚动内存峰值。
 
 从性能日志生成 p50/p95/p99：
 

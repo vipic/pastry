@@ -199,21 +199,16 @@ extension Array where Element == ClipboardItem {
 
         let lowerQuery = trimmed.lowercased()
 
-        return self.filter { item in
-            if item.content.lowercased().contains(lowerQuery) {
-                return true
-            }
-            if let title = item.linkTitle, title.lowercased().contains(lowerQuery) {
-                return true
-            }
-            if let note = item.favoriteNote, note.lowercased().contains(lowerQuery) {
-                return true
-            }
-            if includeAppName, let app = item.appName {
-                return app.lowercased().contains(lowerQuery)
-            }
-            return false
-        }
+        return filter { $0.matches(lowerQuery, includeAppName: includeAppName) }
+    }
+}
+
+extension ClipboardItem {
+    func matches(_ lowerQuery: String, includeAppName: Bool = true) -> Bool {
+        content.lowercased().contains(lowerQuery)
+            || linkTitle?.lowercased().contains(lowerQuery) == true
+            || favoriteNote?.lowercased().contains(lowerQuery) == true
+            || (includeAppName && appName?.lowercased().contains(lowerQuery) == true)
     }
 }
 

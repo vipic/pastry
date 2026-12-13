@@ -101,6 +101,10 @@ struct OnboardingView: View {
             }
         }
         .onReceive(store.$items) { items in
+            if store.loadingInitialHistory {
+                copyDetection = OnboardingCopyDetection(baselineItemIDs: Set(items.map(\.id)))
+                return
+            }
             guard step == .copy else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.paste)) {
                 _ = copyDetection.observe(

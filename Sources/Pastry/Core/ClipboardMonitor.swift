@@ -20,7 +20,6 @@ final class ClipboardMonitor: ObservableObject {
     private var lastChangeCount = 0
     private var captureGeneration = 0
     private let captureQueue = DispatchQueue(label: "com.nekutai.pastry.clipboard-processing", qos: .userInitiated)
-    private var ignoredChangeCounts: Set<Int> = []
     /// Pastry 自身的复制入口会立即播放反馈；监听器仍处理该变更，但不重复播音。
     private var copyFeedbackPlayedChangeCounts: Set<Int> = []
     private var timer: Timer?
@@ -74,9 +73,7 @@ final class ClipboardMonitor: ObservableObject {
 
     /// 标记当前剪贴板变更为 Pastry 自己写入，避免粘贴动作被当成一次复制并播放 Copy 音效。
     func ignoreCurrentChange() {
-        let changeCount = NSPasteboard.general.changeCount
-        ignoredChangeCounts.insert(changeCount)
-        lastChangeCount = changeCount
+        syncChangeCount()
     }
 
     /// Pastry 自身的 ⌘C / 工具栏 / 右键复制入口在写入成功后调用。
@@ -92,8 +89,20 @@ final class ClipboardMonitor: ObservableObject {
 
     // MARK: - 生命周期
 
-    func start() {
+    func prepareBeforeCaptures(_ work: @escaping @Sendable () -> Void) {
+        captureQueue.async(execute: work)
+    }
+
+    func start(benchmark: Bool = false) {
         guard !isRunning else { return }
+        // 清理必须排在首张图片准备之前，避免删除刚写入、尚未入库的图片。
+        let cleanup: @Sendable () -> Void = {
+            if let paths = DatabaseManager.shared.allImageContentPaths() {
+                ImageCacheManager.shared.cleanupOrphans(activePaths: paths)
+            }
+        }
+        if benchmark { captureQueue.sync(execute: cleanup) }
+        else { captureQueue.async(execute: cleanup) }
         isRunning = true
         _ = Self.copySound
 
@@ -102,6 +111,7 @@ final class ClipboardMonitor: ObservableObject {
         let t = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
             self?.poll()
         }
+        t.tolerance = pollInterval * 0.05
         RunLoop.main.add(t, forMode: .common)
         timer = t
 
@@ -163,9 +173,6 @@ final class ClipboardMonitor: ObservableObject {
 
         guard currentChange != lastChangeCount else { return }
         lastChangeCount = currentChange
-        if ignoredChangeCounts.remove(currentChange) != nil {
-            return
-        }
         let shouldPlayCopyFeedback = copyFeedbackPlayedChangeCounts.remove(currentChange) == nil
 
         processChange(from: pb, expectedChange: currentChange, shouldPlayCopyFeedback: shouldPlayCopyFeedback)

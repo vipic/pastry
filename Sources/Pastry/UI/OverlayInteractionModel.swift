@@ -1,6 +1,16 @@
 import AppKit
 import Foundation
 
+struct OverlayItemOrder {
+    let ids: [UUID]
+    let positions: [UUID: Int]
+
+    init(ids: [UUID]) {
+        self.ids = ids
+        positions = Dictionary(uniqueKeysWithValues: zip(ids, ids.indices))
+    }
+}
+
 // MARK: - 卡片左键点击模式
 
 /// 卡片主键点击策略（设置「左键点击」）。
@@ -129,11 +139,10 @@ enum OverlayInteractionModel {
     }
 
     static func commandShortcutItemIDs(
-        orderedItemIDs: [UUID],
+        order: OverlayItemOrder,
         viewportItemIDs: [UUID]
     ) -> [UUID] {
-        let viewportSet = Set(viewportItemIDs)
-        return orderedItemIDs.filter(viewportSet.contains).prefix(9).map { $0 }
+        Set(viewportItemIDs).compactMap { order.positions[$0] }.sorted().prefix(9).map { order.ids[$0] }
     }
 
     static func commandBadgeIndex(

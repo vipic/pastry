@@ -6,10 +6,8 @@ import OSLog
 /// 剪贴板实时写入后的入场动画描述（仅相关卡位移）。
 struct ClipboardInsertAnimation: Equatable {
     let newID: UUID
-    /// 需要向后让一格的卡片（被置顶项之前的那些；全新插入则为原可见全部）
-    let shiftingIDs: Set<UUID>
-    /// 置顶前在可见列表中的下标；全新插入为 0（新卡只淡入，不飞移）
-    let promoteFromIndex: Int
+    /// nil 为全新插入，否则仅旧位置之前的卡片后移。
+    let promoteFromIndex: Int?
 }
 
 struct NaturalLanguageSearchSummary: Equatable {
@@ -30,7 +28,18 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
     // MARK: Published
 
     @Published private(set) var items: [ClipboardItem] = []
-    @Published private(set) var filteredItems: [ClipboardItem] = []
+    @Published private(set) var filteredItems: [ClipboardItem] = [] {
+        didSet { cachedOrder = nil }
+    }
+
+    // 仅面板需要编号时建索引，滚动期间复用。
+    private var cachedOrder: OverlayItemOrder?
+    var filteredOrder: OverlayItemOrder {
+        if let cachedOrder { return cachedOrder }
+        let order = OverlayItemOrder(ids: filteredItems.map(\.id))
+        cachedOrder = order
+        return order
+    }
     /// 实时插入/置顶的入场描述；Overlay 按卡做 offset，避免整带误移。
     @Published private(set) var insertAnimation: ClipboardInsertAnimation?
 
@@ -271,8 +280,6 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         updateLinkTitlePersistence = { id, linkTitle in
             DatabaseManager.shared.updateLinkTitle(id: id.uuidString, linkTitle: linkTitle)
         }
-        loadRecent()
-
         ClipboardMonitor.shared.onNewItem = { [weak self] item in
             self?.enqueueCapturedItem(item)
         }
@@ -304,8 +311,36 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
 
     // MARK: - 公开方法
 
-    func start() {
-        ClipboardMonitor.shared.start()
+    private(set) var loadingInitialHistory = false
+
+    var shouldAnimateInsertion: () -> Bool = { false }
+
+    func start(benchmark: Bool = false, historyReady: @escaping @MainActor ([String]) -> Void) {
+        if benchmark {
+            loadRecent()
+        } else {
+            loadingInitialHistory = true
+            let limit = HistoryRetentionPolicy.current.maxItems
+            let start = DispatchTime.now()
+            // 与后续图片清理和采集共用 FIFO，首批快照一定先于新记录回到主线程。
+            ClipboardMonitor.shared.prepareBeforeCaptures { [weak self] in
+                let snapshot = DatabaseManager.shared.recent(limit: limit)
+                DispatchQueue.main.async {
+                    guard let self, self.loadingInitialHistory else { return }
+                    self.items = snapshot
+                    self.loadingInitialHistory = false
+                    self.performSearchImmediate()
+                    self.refreshAvailableApps()
+                    self.diagnosticsLog.info(
+                        "首批历史加载完成", event: "store.history.loaded",
+                        metadata: ["item_count": String(snapshot.count)],
+                        durationMilliseconds: Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
+                    )
+                    historyReady(self.availableApps)
+                }
+            }
+        }
+        ClipboardMonitor.shared.start(benchmark: benchmark)
         Task.detached(priority: .utility) {
             while !Task.isCancelled, DatabaseManager.shared.migrateLegacyDedupKeyBatch() {
                 try? await Task.sleep(for: .milliseconds(15))
@@ -569,6 +604,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
             diagnosticsLog.error("清空历史失败", event: "store.clear_all.persistence_failed")
             return false
         }
+        loadingInitialHistory = false
         historyGeneration += 1
         monitor?.discardPendingCaptures()
         searchTask?.cancel()
@@ -603,7 +639,10 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         // 已是默认态时不再写 @Published，避免打开面板时连打多次 executeSearch 卡入场动画
         guard hadFilters else { return }
         suppressFilterDiagnostics = true
-        defer { suppressFilterDiagnostics = false }
+        defer {
+            suppressFilterDiagnostics = false
+            performSearchImmediate()
+        }
         searchQuery = ""
         typeFilter = nil
         appFilter = nil
@@ -621,8 +660,60 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         }
     }
 
-    func refresh() {
-        loadRecent()
+    func enqueuePaste(_ ids: [UUID]) {
+        let generation = historyGeneration
+        let start = DispatchTime.now()
+        historyWriteQueue.async { [weak self] in
+            let changes = DatabaseManager.shared.recordPaste(ids: ids)
+            DispatchQueue.main.async {
+                guard let self, self.historyGeneration == generation else { return }
+                guard let changes else {
+                    self.diagnosticsLog.error("粘贴历史更新失败", event: "store.paste.failed",
+                                              metadata: ["item_count": String(ids.count)])
+                    return
+                }
+                guard self.applyPaste(changes) else {
+                    // 搜索可能命中当前内存窗口以外的收藏，重新对齐窗口。
+                    self.loadRecent()
+                    return
+                }
+                if DeveloperDiagnostics.isEnabled {
+                    let ms = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+                    DeveloperDiagnostics.writePerfLine("\(Date()) | type: pasteHistory | total: \(ms)ms")
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    func applyPaste(_ changes: [DatabaseManager.PasteUpdate]) -> Bool {
+        guard !changes.isEmpty else { return true }
+        if changes.count == 1, let change = changes.first {
+            guard let index = items.firstIndex(where: { $0.id == change.id }) else { return false }
+            var reordered = items
+            var item = reordered.remove(at: index)
+            item.timestamp = change.timestamp
+            item.displayCount = change.displayCount
+            reordered.insert(item, at: 0)
+            items = reordered
+            performSearchImmediate()
+            return true
+        }
+        let byID = Dictionary(changes.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        var promoted: [ClipboardItem] = []
+        let remaining = items.filter { item in
+            guard let change = byID[item.id] else { return true }
+            var updated = item
+            updated.timestamp = change.timestamp
+            updated.displayCount = change.displayCount
+            promoted.append(updated)
+            return false
+        }
+        guard promoted.count == byID.count else { return false }
+        promoted.sort { $0.timestamp > $1.timestamp }
+        items = promoted + remaining
+        performSearchImmediate()
+        return true
     }
 
     func performNaturalLanguageSearch() async {
@@ -837,23 +928,8 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
             return
         }
         let (listItem, replacedOldID) = write
-        // 入场：只让「被挤到的」卡片位移；置顶项之后的卡片保持不动。
-        let visibleBefore = filteredItems
-        let animation: ClipboardInsertAnimation
-        if let replacedOldID,
-           let oldIndex = visibleBefore.firstIndex(where: { $0.id == replacedOldID }) {
-            animation = ClipboardInsertAnimation(
-                newID: listItem.id,
-                shiftingIDs: Set(visibleBefore.prefix(oldIndex).map(\.id)),
-                promoteFromIndex: oldIndex
-            )
-        } else {
-            animation = ClipboardInsertAnimation(
-                newID: listItem.id,
-                shiftingIDs: Set(visibleBefore.map(\.id)),
-                promoteFromIndex: 0
-            )
-        }
+        let animate = shouldAnimateInsertion()
+        let oldIndex = animate ? replacedOldID.flatMap { filteredOrder.positions[$0] } : nil
 
         var removals = removedIDs
         if let replacedOldID { removals.insert(replacedOldID) }
@@ -868,8 +944,8 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         }
 
         // 新卡若因筛选不可见则不做入场
-        if filteredItems.contains(where: { $0.id == listItem.id }) {
-            insertAnimation = animation
+        if animate, filteredItems.first?.id == listItem.id {
+            insertAnimation = ClipboardInsertAnimation(newID: listItem.id, promoteFromIndex: oldIndex)
             let token = listItem.id
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: UInt64(UIConstants.Motion.fast * 1_200_000_000))
@@ -894,6 +970,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
     }
 
     private func loadRecent() {
+        loadingInitialHistory = false
         let limit = HistoryRetentionPolicy.current.maxItems
         items = historyWriteQueue.sync { DatabaseManager.shared.recent(limit: limit) }
         reloadedThroughInsert = enqueuedInsert
@@ -904,7 +981,7 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
     private func performSearch() {
         searchTask?.cancel()
         searchTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000) // 300ms 防抖
+            try? await Task.sleep(nanoseconds: 150_000_000) // 150ms 防抖
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 executeSearch()
@@ -913,11 +990,13 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
     }
 
     private func performSearchImmediate() {
+        guard !suppressFilterDiagnostics else { return }
         searchTask?.cancel()
         executeSearch()
     }
 
     private func executeSearch() {
+        guard !loadingInitialHistory else { return }
         let query = (interpretedSearchQuery ?? searchQuery).trimmingCharacters(in: .whitespaces)
         let filters = SearchFilterSnapshot(
             query: query,
@@ -978,62 +1057,36 @@ final class StoreManager: ObservableObject, @unchecked Sendable {
         filters: SearchFilterSnapshot,
         searchedInDatabase: Bool
     ) -> [ClipboardItem] {
-        var base = initialBase
-
-        // 测试注入数据和无数据库路径：content + appName 大小写不敏感子串匹配。
-        if !filters.query.isEmpty && !searchedInDatabase {
-            base = base.filtered(by: filters.query)
-        } else if searchedInDatabase {
-            // 保留旧交互：来源 App 名称也可命中。数据库 FTS 负责内容，最近内存列表补 App 名称。
-            let existing = Set(base.map(\.id))
-            let appMatches = recentItems.filtered(by: filters.query).filter { !existing.contains($0.id) }
-            base.append(contentsOf: appMatches)
-        }
-
-        // 类型筛选（按来源格式）
-        if let type = filters.typeFilter {
-            base = base.filter { $0.sourceFormat == type }
-        }
-
-        // URL 筛选（独立于类型）
-        if filters.urlFilter {
-            base = base.filter { $0.tags.isURL }
-        }
-
-        // App 筛选
-        if let app = filters.appFilter {
-            base = base.filter { $0.appName == app }
-        }
-
-        // 其他设备（Handoff）筛选
-        if filters.handoffFilter {
-            base = base.filter { $0.isHandoff }
-        }
-
-        switch filters.noteFilter {
-        case .any:
-            break
-        case .withNote:
-            base = base.filter { item in
-                !(item.favoriteNote?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let query = filters.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let constrained = filters.typeFilter != nil || filters.urlFilter || filters.appFilter != nil
+            || filters.handoffFilter || filters.noteFilter != .any || filters.dateRange != nil || filters.pinTab == .pinned
+        func accepts(_ item: ClipboardItem) -> Bool {
+            if let type = filters.typeFilter, item.sourceFormat != type { return false }
+            if filters.urlFilter && !item.tags.isURL { return false }
+            if let app = filters.appFilter, item.appName != app { return false }
+            if filters.handoffFilter && !item.isHandoff { return false }
+            if filters.pinTab == .pinned && !item.isPinned { return false }
+            if let range = filters.dateRange, !range.contains(item.timestamp) { return false }
+            if filters.noteFilter != .any {
+                let empty = item.favoriteNote?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+                if empty == (filters.noteFilter == .withNote) { return false }
             }
-        case .withoutNote:
-            base = base.filter { item in
-                item.favoriteNote?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
-            }
+            return true
         }
-
-        // 时间筛选
-        if let range = filters.dateRange {
-            base = base.filter { range.contains($0.timestamp) }
+        guard searchedInDatabase else {
+            if filters.query.isEmpty { return constrained ? initialBase.filter(accepts) : initialBase }
+            guard !query.isEmpty else { return [] }
+            return initialBase.filter { accepts($0) && $0.matches(query) }
         }
-
-        // 收藏 tab 必须在所有来源合并之后应用：上面按 App 名命中的内存补充结果可能未收藏
-        if filters.pinTab == .pinned {
-            base = base.filter { $0.isPinned }
+        // 保留数据库排名，并补足来源、子串和备注命中。先排除已命中项再做字符串转换。
+        var result = constrained ? initialBase.filter(accepts) : initialBase
+        guard !query.isEmpty else { return result }
+        let existing = Set(initialBase.lazy.map(\.id))
+        for item in recentItems {
+            if Task.isCancelled { break }
+            if !existing.contains(item.id), accepts(item), item.matches(query) { result.append(item) }
         }
-
-        return base
+        return result
     }
 
     private func refreshAvailableApps() {

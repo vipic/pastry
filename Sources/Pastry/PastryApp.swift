@@ -519,12 +519,12 @@ struct PastryApp: App {
         let initializationStart = CFAbsoluteTimeGetCurrent()
         TrayPlacementPreferences.migrateLegacyPreference()
 
-        store.start()
-
-        // 清理孤儿图片缓存（数据库中已删除但缓存文件还在的 .png + .orig）。
-        // 数据库不可用时跳过：空集会被当成「所有缓存都是孤儿」，而原图只存在于缓存目录。
-        if let activeImagePaths = DatabaseManager.shared.allImageContentPaths() {
-            ImageCacheManager.shared.cleanupOrphans(activePaths: activeImagePaths)
+        store.shouldAnimateInsertion = { OverlayPanelManager.shared.isVisible }
+        store.start(benchmark: Self.isBenchmark) { apps in
+            Task.detached(priority: .utility) {
+                for app in apps.prefix(32) { _ = AppIconProvider.shared.themeColor(for: app) }
+            }
+            OverlayPanelManager.shared.warmupPipelineIfNeeded()
         }
 
         if Self.isBenchmark {
@@ -538,28 +538,17 @@ struct PastryApp: App {
             exit(0)
         }
 
-        // 后台预热近期应用图标/主题色，避免首次打开托盘时卡片同步抽色卡动画。
-        // Finder 不在 availableApps 里（筛选列表刻意排除），但从 Finder 复制文件时首卡几乎总是它。
-        let appsToWarm = store.availableApps
+        // 其余来源图标在首批历史就绪后预热。
         Task.detached(priority: .utility) {
             _ = AppIconProvider.shared.themeColor(for: "Finder")
-            for app in appsToWarm.prefix(32) {
-                _ = AppIconProvider.shared.themeColor(for: app)
-            }
         }
 
         GlobalHotkeyManager.shared.register()
         MenuBarManager.shared.setup()
 
-        // 下一 runloop 预热面板管线（不挡启动）；用户第一次打开时应已走过 Hosting/玻璃首帧
-        DispatchQueue.main.async {
-            OverlayPanelManager.shared.warmupPipelineIfNeeded()
-        }
-
         log.info(
             "Pastry 初始化完成",
             event: "app.initialization.completed",
-            metadata: ["item_count": String(store.items.count)],
             durationMilliseconds: Int((CFAbsoluteTimeGetCurrent() - initializationStart) * 1000)
         )
     }

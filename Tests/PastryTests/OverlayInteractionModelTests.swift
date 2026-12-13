@@ -436,7 +436,7 @@ final class OverlayInteractionModelTests: XCTestCase {
     func testCommandBadgesFollowCurrentViewportAfterScrolling() {
         let ids = (0..<12).map { _ in UUID() }
         let shortcutIDs = OverlayInteractionModel.commandShortcutItemIDs(
-            orderedItemIDs: ids,
+            order: OverlayItemOrder(ids: ids),
             viewportItemIDs: [ids[10], ids[7], ids[5], ids[6], ids[8], ids[9]]
         )
 
@@ -476,7 +476,7 @@ final class OverlayInteractionModelTests: XCTestCase {
     func testCommandShortcutItemsCapViewportAtNine() {
         let ids = (0..<12).map { _ in UUID() }
         let shortcutIDs = OverlayInteractionModel.commandShortcutItemIDs(
-            orderedItemIDs: ids,
+            order: OverlayItemOrder(ids: ids),
             viewportItemIDs: ids
         )
 

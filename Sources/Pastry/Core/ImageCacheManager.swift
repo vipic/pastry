@@ -1,4 +1,5 @@
 import Cocoa
+import ImageIO
 import OSLog
 
 // MARK: - 图片缓存管理器
@@ -69,11 +70,7 @@ final class ImageCacheManager: @unchecked Sendable {
         }
 
         // 2. 生成并保存缩略图（用于卡片预览）
-        let thumb = thumbnail(from: image, maxSize: NSSize(width: 256, height: 256))
-        guard let thumbData = thumb.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: thumbData),
-              let pngData = bitmap.representation(using: .png, properties: [:])
-        else {
+        guard let pngData = thumbnailPNG(data: data, fallback: image) else {
             try? FileManager.default.removeItem(at: origURL)
             diagnosticsLog.error(
                 "无法生成图片缩略图",
@@ -254,6 +251,23 @@ final class ImageCacheManager: @unchecked Sendable {
 
     func maintenanceSnapshotForTesting() -> (estimatedBytes: Int64?, directoryScans: Int) {
         evictionQueue.sync { (estimatedCacheSize, directoryScanCount) }
+    }
+
+    private func thumbnailPNG(data: Data, fallback image: NSImage) -> Data? {
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 256
+        ] as CFDictionary
+        if let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+           let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
+           let png = NSBitmapImageRep(cgImage: bitmap).representation(using: .png, properties: [:]) {
+            return png
+        }
+        // 保留 AppKit 能读、ImageIO 无法生成缩略图的格式。
+        let thumb = thumbnail(from: image, maxSize: NSSize(width: 256, height: 256))
+        guard let tiff = thumb.tiffRepresentation else { return nil }
+        return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     }
 
     private func thumbnail(from image: NSImage, maxSize: NSSize) -> NSImage {

@@ -925,6 +925,50 @@ final class DatabaseManager {
         return rc == SQLITE_DONE && changed > 0
     }
 
+    struct PasteUpdate {
+        let id: UUID
+        let timestamp: Date
+        let displayCount: Int
+    }
+
+    /// 按选择顺序推进时间，最后一项排在最前。任何一条失败都回滚。
+    func recordPaste(ids: [UUID]) -> [PasteUpdate]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !ids.isEmpty else { return [] }
+        let sql = "UPDATE clips SET timestamp = ?, display_count = display_count + 1 WHERE id = ? RETURNING display_count;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        guard execute("BEGIN IMMEDIATE;") else { return nil }
+        var committed = false
+        defer {
+            if !committed {
+                sqlite3_reset(stmt)
+                _ = execute("ROLLBACK;")
+            }
+        }
+        var changes: [PasteUpdate] = []
+        var time = Date().timeIntervalSince1970
+        for id in ids {
+            guard sqlite3_reset(stmt) == SQLITE_OK,
+                  sqlite3_bind_double(stmt, 1, time) == SQLITE_OK,
+                  bindID(id, to: stmt, at: 2),
+                  sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+            changes.append(PasteUpdate(id: id, timestamp: Date(timeIntervalSince1970: time),
+                                       displayCount: Int(sqlite3_column_int64(stmt, 0))))
+            guard sqlite3_step(stmt) == SQLITE_DONE else { return nil }
+            time = time.nextUp
+        }
+        committed = execute("COMMIT;")
+        return committed ? changes : nil
+    }
+
+    // 绑定的临时 Swift 字符串在 step 前就会释放，要求 SQLite 复制。
+    private func bindID(_ id: UUID, to stmt: OpaquePointer?, at index: Int32) -> Bool {
+        sqlite3_bind_text(stmt, index, id.uuidString, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) == SQLITE_OK
+    }
+
     /// 增加粘贴次数
     func incrementDisplayCount(id: String) {
         lock.lock()
@@ -1335,6 +1379,34 @@ final class DatabaseManager {
             paths.insert(String(cString: sqlite3_column_text(stmt, 0)))
         }
         return paths
+    }
+
+    /// 分批读取未截断正文。缺行或读取失败时禁止用列表摘要拼出不完整的粘贴内容。
+    func fullContents(ids: [UUID]) -> [UUID: String]? {
+        lock.lock()
+        defer { lock.unlock() }
+        var result: [UUID: String] = [:]
+        let batchSize = 500
+        for start in stride(from: 0, to: ids.count, by: batchSize) {
+            let batch = ids[start..<min(start + batchSize, ids.count)]
+            let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
+            let sql = "SELECT id, content FROM clips WHERE id IN (\(placeholders));"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+            defer { sqlite3_finalize(stmt) }
+            for (index, id) in batch.enumerated() {
+                guard bindID(id, to: stmt, at: Int32(index + 1)) else { return nil }
+            }
+            while true {
+                let rc = sqlite3_step(stmt)
+                if rc == SQLITE_DONE { break }
+                guard rc == SQLITE_ROW, let key = sqlite3_column_text(stmt, 0),
+                      let id = UUID(uuidString: String(cString: key)),
+                      let value = sqlite3_column_text(stmt, 1) else { return nil }
+                result[id] = String(cString: value)
+            }
+        }
+        return ids.allSatisfy { result[$0] != nil } ? result : nil
     }
 
     /// 按需加载完整 content（列表查询只截断 256 字符，粘贴时取全文）

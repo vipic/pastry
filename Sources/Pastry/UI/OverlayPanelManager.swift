@@ -641,7 +641,7 @@ final class OverlayPanelManager: @unchecked Sendable {
     /// 先写剪贴板 + ⌘V，面板隐藏/DB/音效后台收尾，不阻塞粘贴
     @MainActor
     func hideAndPaste(_ item: ClipboardItem) async {
-        guard isVisible else { return }
+        guard !isPasting, isVisible else { return }
 
         // 关面板前先要权限：未授权时系统弹窗 + 托盘保持打开（⌘1–9 / Enter / 点击同路径）
         let actionStart = CFAbsoluteTimeGetCurrent()
@@ -688,13 +688,11 @@ final class OverlayPanelManager: @unchecked Sendable {
         }
         let t3 = CFAbsoluteTimeGetCurrent()
 
-        // 5. 后台收尾：DB / 恢复监听 / 刷新
-        DatabaseManager.shared.bumpTimestamp(id: item.id.uuidString)
-        DatabaseManager.shared.incrementDisplayCount(id: item.id.uuidString)
         ClipboardMonitor.shared.resume()
-        StoreManager.shared.refresh()
+        StoreManager.shared.enqueuePaste([item.id])
         isPasting = false
         restorePinnedPanelIfNeeded(keepPinned)
+        let finished = CFAbsoluteTimeGetCurrent()
         DeveloperDiagnostics.record(DiagnosticsEvent.pasteSingle)
         diagnosticsLog.info(
             "单条粘贴完成",
@@ -703,12 +701,12 @@ final class OverlayPanelManager: @unchecked Sendable {
                 "source_format": fmt.rawValue,
                 "event_posted": String(pasteShortcut.didPost)
             ],
-            durationMilliseconds: Int(((t3 - actionStart) * 1_000).rounded())
+            durationMilliseconds: Int(((finished - actionStart) * 1_000).rounded())
         )
 
         if Self.isPerformanceLoggingEnabled {
             let ms = { (d: CFAbsoluteTime) in Int((d * 1000).rounded()) }
-            let perfLine = "\(Date()) | type: paste | sourceFormat: \(fmt) | accessibilityCheck: \(ms(permissionCheckedAt-actionStart))ms | closePanel: \(ms(t1-t0))ms | clipboardWrite: \(ms(t2-t1))ms | simulatePaste: \(ms(t3-t2))ms | eventSource: \(pasteShortcut.sourceCreationMilliseconds)ms | eventCreate: \(pasteShortcut.eventCreationMilliseconds)ms | eventPost: \(pasteShortcut.eventPostMilliseconds)ms | total: \(ms(t3-actionStart))ms"
+            let perfLine = "\(Date()) | type: paste | sourceFormat: \(fmt) | accessibilityCheck: \(ms(permissionCheckedAt-actionStart))ms | closePanel: \(ms(t1-t0))ms | clipboardWrite: \(ms(t2-t1))ms | simulatePaste: \(ms(t3-t2))ms | eventSource: \(pasteShortcut.sourceCreationMilliseconds)ms | eventCreate: \(pasteShortcut.eventCreationMilliseconds)ms | eventPost: \(pasteShortcut.eventPostMilliseconds)ms | finish: \(ms(finished-t3))ms | total: \(ms(finished-actionStart))ms"
             log.info("⏱ \(perfLine, privacy: .public)")
             Self.writePerfLog(perfLine)
         }
@@ -716,8 +714,8 @@ final class OverlayPanelManager: @unchecked Sendable {
 
     /// 多选粘贴：将所有选中条目的文本拼接后一次性 ⌘V
     @MainActor
-    func hideAndPasteMultiple(_ items: [ClipboardItem]) {
-        guard isVisible, !items.isEmpty else { return }
+    func hideAndPasteMultiple(_ items: [ClipboardItem]) async {
+        guard !isPasting, isVisible, !items.isEmpty else { return }
 
         let actionStart = CFAbsoluteTimeGetCurrent()
         guard Self.ensureAccessibilityForPaste() else { return }
@@ -730,25 +728,38 @@ final class OverlayPanelManager: @unchecked Sendable {
         let targetApp = previousFrontApp
         previousFrontApp = nil
 
-        ClipboardMonitor.shared.suspend()
-
         // 先关闭面板，避免收集完整内容时视觉上慢一拍。
         closePanelForPaste(targetApp: targetApp)
         let t1 = CFAbsoluteTimeGetCurrent()
 
-        // 收集所有文本内容（文本类 + 文件路径），用换行拼接
-        let lines = items.compactMap { item -> String? in
-            switch item.sourceFormat {
-            case .text, .rtf, .html:
-                return DatabaseManager.shared.loadFullContent(id: item.id) ?? item.content
-            case .fileURL:
-                let resolvedPaths = FileLocationResolver.existingURLs(for: item).map(\.path)
-                return resolvedPaths.isEmpty ? item.content : resolvedPaths.joined(separator: "\n")
-            case .image:
-                return nil  // 跳过多选的图片
+        let change = NSPasteboard.general.changeCount
+        let combined = await Task.detached(priority: .userInitiated) {
+            let textIDs = items.compactMap { item -> UUID? in
+                switch item.sourceFormat {
+                case .text, .rtf, .html: return item.id
+                case .fileURL, .image: return nil
+                }
             }
+            guard let contents = DatabaseManager.shared.fullContents(ids: textIDs) else { return nil as String? }
+            return items.compactMap { item -> String? in
+                switch item.sourceFormat {
+                case .text, .rtf, .html: return contents[item.id]
+                case .fileURL:
+                    let paths = FileLocationResolver.existingURLs(for: item).map(\.path)
+                    return paths.isEmpty ? item.content : paths.joined(separator: "\n")
+                case .image: return nil
+                }
+            }.joined(separator: "\n")
+        }.value
+        guard let combined, change == NSPasteboard.general.changeCount, !isVisible,
+              targetApp == nil || targetApp?.isActive == true else {
+            diagnosticsLog.warning("批量粘贴读取失败或目标已变化", event: "paste.multi.interrupted",
+                                   metadata: ["item_count": String(items.count)])
+            isPasting = false
+            if !isVisible { restorePinnedPanelIfNeeded(keepPinned) }
+            return
         }
-        let combined = lines.joined(separator: "\n")
+        ClipboardMonitor.shared.suspend()
         PasteboardWriter.writePlainText(combined)
         ClipboardMonitor.shared.ignoreCurrentChange()
         let t2 = CFAbsoluteTimeGetCurrent()
@@ -761,30 +772,26 @@ final class OverlayPanelManager: @unchecked Sendable {
         }
         let t3 = CFAbsoluteTimeGetCurrent()
 
-        // 后台收尾：每个条目更新 DB
-        for item in items {
-            DatabaseManager.shared.bumpTimestamp(id: item.id.uuidString)
-            DatabaseManager.shared.incrementDisplayCount(id: item.id.uuidString)
-        }
         ClipboardMonitor.shared.resume()
-        StoreManager.shared.refresh()
+        StoreManager.shared.enqueuePaste(items.map(\.id))
         isPasting = false
         restorePinnedPanelIfNeeded(keepPinned)
+        let finished = CFAbsoluteTimeGetCurrent()
         DeveloperDiagnostics.record(DiagnosticsEvent.pasteMulti)
         diagnosticsLog.info(
             "多选粘贴完成",
             event: "paste.multi.completed",
             metadata: [
                 "item_count": String(items.count),
-                "text_item_count": String(lines.count),
+                "text_item_count": String(items.count(where: { $0.sourceFormat != .image })),
                 "event_posted": String(pasteShortcut.didPost)
             ],
-            durationMilliseconds: Int(((t3 - actionStart) * 1_000).rounded())
+            durationMilliseconds: Int(((finished - actionStart) * 1_000).rounded())
         )
 
         if Self.isPerformanceLoggingEnabled {
             let ms = { (d: CFAbsoluteTime) in Int((d * 1000).rounded()) }
-            let perfLine = "\(Date()) | type: pasteMulti | itemCount: \(items.count) | accessibilityCheck: \(ms(permissionCheckedAt-actionStart))ms | closePanel: \(ms(t1-t0))ms | writeText: \(ms(t2-t1))ms | simulatePaste: \(ms(t3-t2))ms | eventSource: \(pasteShortcut.sourceCreationMilliseconds)ms | eventCreate: \(pasteShortcut.eventCreationMilliseconds)ms | eventPost: \(pasteShortcut.eventPostMilliseconds)ms | total: \(ms(t3-actionStart))ms"
+            let perfLine = "\(Date()) | type: pasteMulti | itemCount: \(items.count) | accessibilityCheck: \(ms(permissionCheckedAt-actionStart))ms | closePanel: \(ms(t1-t0))ms | writeText: \(ms(t2-t1))ms | simulatePaste: \(ms(t3-t2))ms | eventSource: \(pasteShortcut.sourceCreationMilliseconds)ms | eventCreate: \(pasteShortcut.eventCreationMilliseconds)ms | eventPost: \(pasteShortcut.eventPostMilliseconds)ms | finish: \(ms(finished-t3))ms | total: \(ms(finished-actionStart))ms"
             log.info("⏱ \(perfLine, privacy: .public)")
             Self.writePerfLog(perfLine)
         }
@@ -959,10 +966,7 @@ final class OverlayPanelManager: @unchecked Sendable {
             // 性能日志（OSLog + 文件持久化）
             let ms = { (d: CFAbsoluteTime) in Int((d * 1000).rounded()) }
             let itemCount = StoreManager.shared.items.count
-            let maxLen = StoreManager.shared.items.map { $0.content.count }.max() ?? 0
-            let totalLen = StoreManager.shared.items.reduce(0) { $0 + $1.content.count }
-
-            var perfLine = "\(Date()) | type: panel | items: \(itemCount) | maxContent: \(maxLen) | totalContent: \(totalLen)"
+            var perfLine = "\(Date()) | type: panel | items: \(itemCount)"
             if let dispatchMs = hotkeyDispatchMs {
                 perfLine += " | hotkeyDispatch: \(dispatchMs)ms"
             }
