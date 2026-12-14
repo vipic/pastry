@@ -6,9 +6,13 @@ import Quartz
 // MARK: - File-local layout (not shared design tokens)
 private enum Local {
     enum CommandOverlay {
-        static let scrimOpacity: Double = 0.82
+        static let scrimOpacity: Double = 0.60
+        static let selectedScrimOpacity: Double = 0.48
+        static let selectedBorderWidth: CGFloat = 2.5
         static let cardNumberSize: CGFloat = 80
         static let compactNumberSize: CGFloat = 44
+        static let numberShadowOpacity: Double = 0.85
+        static let numberShadowRadius: CGFloat = 2
     }
     enum Card {
         static let animationDuration = UIConstants.Motion.fast
@@ -118,11 +122,6 @@ struct ClipboardCardView: View {
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.instant), value: showHoverActions)
-            .overlay {
-                if let index = cmdBadgeIndex {
-                    commandOverlay(index)
-                }
-            }
             .onHover { isHovered = $0 }
             .onTapGesture {
                 handlePrimaryClick()
@@ -247,12 +246,7 @@ struct ClipboardCardView: View {
             .background(cardSurface)
             .compositingGroup()
             .clipShape(RoundedRectangle(cornerRadius: Local.Card.cornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Local.Card.cornerRadius, style: .continuous)
-                    .strokeBorder(cardChromeBorderColor, lineWidth: cardChromeBorderWidth)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
-                    .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.paste), value: didPaste)
-            )
+            .overlay { cardChromeOverlay }
             .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
             .scaleEffect(reduceMotion ? 1 : (didPaste ? Local.Card.pasteScale : 1.0))
             .animation(
@@ -474,14 +468,7 @@ struct ClipboardCardView: View {
         .background(cardSurface)
         .compositingGroup()
         .clipShape(RoundedRectangle(cornerRadius: Local.Card.cornerRadius, style: .continuous))
-        // Inset stroke only: centered `.stroke` bleeds outside the card and gets clipped
-        // by the horizontal strip ScrollView (edge cards sit flush with no side padding).
-        .overlay(
-            RoundedRectangle(cornerRadius: Local.Card.cornerRadius, style: .continuous)
-                .strokeBorder(cardChromeBorderColor, lineWidth: cardChromeBorderWidth)
-                .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
-                .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.paste), value: didPaste)
-        )
+        .overlay { cardChromeOverlay }
         .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
         .scaleEffect(reduceMotion ? 1 : (didPaste ? Local.Card.pasteScale : 1.0))
         .animation(reduceMotion ? nil : .spring(response: UIConstants.Motion.fast, dampingFraction: UIConstants.Motion.pasteDamping), value: didPaste)
@@ -537,7 +524,24 @@ struct ClipboardCardView: View {
         }
     }
 
+    private var cardChromeOverlay: some View {
+        ZStack {
+            if let index = cmdBadgeIndex { commandOverlay(index) }
+
+            // 选中描边位于蒙层之上，并完全落在卡片边界内，避免视口裁掉边缘。
+            RoundedRectangle(cornerRadius: Local.Card.cornerRadius, style: .continuous)
+                .strokeBorder(cardChromeBorderColor, lineWidth: cardChromeBorderWidth)
+                .animation(reduceMotion ? nil : .easeInOut(duration: Local.Card.animationDuration), value: isHovered)
+                .animation(reduceMotion ? nil : .easeOut(duration: UIConstants.Motion.paste), value: didPaste)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private var cardChromeBorderWidth: CGFloat {
+        if isSelected && cmdBadgeIndex != nil && !didPaste {
+            return Local.CommandOverlay.selectedBorderWidth
+        }
         if didPaste || isSelected {
             return Local.Card.selectedBorderWidth
         }
@@ -548,16 +552,17 @@ struct ClipboardCardView: View {
     /// 按住 ⌘ 时只突出当前视口卡片的编号，不改变卡片的点击和拖拽行为。
     private func commandOverlay(_ index: Int) -> some View {
         let numberSize = presentation == .card ? Local.CommandOverlay.cardNumberSize : Local.CommandOverlay.compactNumberSize
+        let scrimOpacity = isSelected ? Local.CommandOverlay.selectedScrimOpacity : Local.CommandOverlay.scrimOpacity
         return RoundedRectangle(cornerRadius: Local.Card.cornerRadius, style: .continuous)
-            .fill(PastryPalette.lightInk.opacity(reduceTransparency ? 1 : Local.CommandOverlay.scrimOpacity))
+            .fill(PastryPalette.lightInk.opacity(reduceTransparency ? 1 : scrimOpacity))
             .overlay {
                 Text("\(index)")
                     .font(.system(size: numberSize, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(PastryPalette.cream)
+                    .shadow(color: PastryPalette.lightInk.opacity(Local.CommandOverlay.numberShadowOpacity),
+                            radius: Local.CommandOverlay.numberShadowRadius)
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 
     // MARK: - 顶部栏（始终使用主题色背景）
