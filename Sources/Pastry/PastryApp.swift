@@ -361,12 +361,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Pastry"
+        window.title = L10n["update.title_bar"]
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.center()
+        window.styleMask.insert(.fullSizeContentView)
+        window.appearance = NSAppearance(named: .aqua)
+        window.backgroundColor = NSColor(PastryPalette.SoftwareUpdate.window)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: UpdateSessionView(session: session) { [weak window] in window?.close() })
+        window.center()
 
         let delegate = SettingsWindowDelegate { [weak self] in
             session.cancel()

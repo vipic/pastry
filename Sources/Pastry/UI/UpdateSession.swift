@@ -24,7 +24,8 @@ final class UpdateSession: ObservableObject {
                 state = .updateAvailable(result: available)
             case .upToDate:
                 state = .upToDate(version: AppVersion.displayCurrent, build: AppVersion.displayBuild,
-                                  lastCheckDate: UpdateChecker.shared.lastCheckDate, lastReleaseNotes: nil)
+                                  lastCheckDate: UpdateChecker.shared.lastCheckDate,
+                                  lastReleaseNotes: UpdateChecker.shared.cachedReleaseNotes())
             case .skipped: state = .lastKnown(UpdateChecker.lastKnownVersion())
             case .failed(let failure): state = .error(failure.hint)
             }
@@ -62,8 +63,7 @@ struct UpdateSessionView: View {
     let close: () -> Void
 
     var body: some View {
-        UpdateView(state: session.state, releaseNotes: session.result?.releaseNotes,
-                   currentVersion: session.result?.currentVersion, latestVersion: session.result?.latestVersion,
+        UpdateView(state: session.state, result: session.result,
                    onUpdate: session.install, onCancel: close)
     }
 }

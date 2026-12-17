@@ -18,6 +18,16 @@ enum AppAppearance: String, CaseIterable {
 
 /// App-wide color tokens. Prefer these over inline `Color(red:)` literals.
 enum PastryPalette {
+    enum SoftwareUpdate {
+        static let window = Color(red: 0.965, green: 0.960, blue: 0.985)
+        static let border = Color(red: 0.60, green: 0.56, blue: 0.72).opacity(0.20)
+        static let accent = Color(red: 0.42, green: 0.38, blue: 0.82)
+        static let success = Color(red: 0.18, green: 0.58, blue: 0.43)
+        static let primaryText = Color(red: 0.12, green: 0.115, blue: 0.16)
+        static let secondaryText = Color(red: 0.39, green: 0.37, blue: 0.47)
+        static let mutedText = Color(red: 0.56, green: 0.53, blue: 0.62)
+    }
+
     // Settings surface
     private static func adaptive(_ light: Color, _ dark: Color) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
