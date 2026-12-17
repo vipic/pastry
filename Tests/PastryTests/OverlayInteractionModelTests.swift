@@ -571,6 +571,41 @@ final class OverlayInteractionModelTests: XCTestCase {
 
     // MARK: - 卡带连续像素滚动
 
+    func testStripNavigationDoesNotJumpOnEitherReversal() {
+        let stride = UIConstants.Card.size + UIConstants.Overlay.cardSpacing
+        let viewport = 7 * stride + UIConstants.Card.size
+        func move(_ from: Int, _ to: Int, _ offset: CGFloat) -> CGFloat? {
+            OverlayInteractionModel.stripNavigationOffset(
+                from: from, to: to, count: 20, offsetX: offset,
+                viewportWidth: viewport, maxOffsetX: 12 * stride
+            )
+        }
+        // 八卡视口：向右露出第九、十张，再从第九张退到第八张。
+        XCTAssertEqual(move(6, 7, 0), stride)
+        XCTAssertEqual(move(7, 8, stride), 2 * stride)
+        XCTAssertNil(move(8, 7, 2 * stride))
+        // 左移至新视口首卡后反向前进，不应将右邻卡吸附到最右端。
+        XCTAssertEqual(move(3, 2, 2 * stride), stride)
+        XCTAssertNil(move(2, 3, stride))
+        XCTAssertNil(move(0, 1, 0))
+        XCTAssertNil(move(18, 19, 12 * stride))
+    }
+
+    func testStripNavigationOnlyRevealsMissingPixelsAndPrioritizesFocus() {
+        let width = UIConstants.Card.size
+        let stride = width + UIConstants.Overlay.cardSpacing
+        func move(_ viewport: CGFloat, _ offset: CGFloat) -> CGFloat? {
+            OverlayInteractionModel.stripNavigationOffset(
+                from: 0, to: 1, count: 5, offsetX: offset,
+                viewportWidth: viewport, maxOffsetX: 4 * stride + width - viewport
+            )
+        }
+        XCTAssertEqual(move(2 * stride + width - 12, 0), 12)
+        XCTAssertNil(move(2 * stride + width - 12, 13.5))
+        XCTAssertEqual(move(width, 0), stride)
+        XCTAssertNil(move(0, 0))
+    }
+
     func testApplyStripPixelScrollFollowsDelta() {
         let result = OverlayInteractionModel.applyStripPixelScroll(
             offsetX: 100,

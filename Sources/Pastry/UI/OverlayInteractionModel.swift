@@ -308,6 +308,26 @@ enum OverlayInteractionModel {
         return abs(best) > 0.01 ? best : nil
     }
 
+    /// 横向卡带没有首尾内边距。尽量露出前进方向的邻卡，只滚动超出视口的部分。
+    static func stripNavigationOffset(
+        from previous: Int?, to index: Int, count: Int,
+        offsetX: CGFloat, viewportWidth: CGFloat, maxOffsetX: CGFloat
+    ) -> CGFloat? {
+        guard index >= 0, index < count, viewportWidth > 0, maxOffsetX > 0 else { return nil }
+        let width = UIConstants.Card.size
+        let stride = width + UIConstants.Overlay.cardSpacing
+        let leading = CGFloat(index) * stride
+        var left = leading
+        var right = leading + width
+        if let previous, viewportWidth >= width + stride {
+            if previous < index, index < count - 1 { right += stride }
+            if previous > index, index > 0 { left -= stride }
+        }
+        // 可同时容纳目标范围的偏移区间内不动，换向时不重新对齐整屏。
+        let target = min(maxOffsetX, max(0, min(left, max(offsetX, right - viewportWidth))))
+        return abs(target - offsetX) > 0.01 ? target : nil
+    }
+
     /// 连续侧滚：把像素 delta 应用到当前横向偏移并钳制在内容边界内。
     /// AppKit 符号：正 delta 使内容右移，因此视口 offset 减小。
     static func applyStripPixelScroll(

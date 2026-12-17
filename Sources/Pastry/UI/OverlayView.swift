@@ -236,7 +236,7 @@ struct OverlayView: View {
     @State private var cardVisible = false
     @State private var isDockingDragActive = false
     @State private var selection = SelectionState()
-    @State private var renderedIds: Set<UUID> = []    // 当前已渲染（可见）的卡片 ID
+    @State private var renderedIds: Set<UUID> = []    // 仅用于侧边列表，惰性布局生命周期不等于视口可见范围
     @State private var commandShortcutIds: [UUID] = []
     @State private var pendingDeletion: DeletionRequest?
     @State private var singleDeletionResultIDs: [UUID]?
@@ -277,7 +277,9 @@ struct OverlayView: View {
         var offsetX: CGFloat
         var maxOffsetX: CGFloat
 
-        static let zero = StripScrollGeometry(offsetX: 0, maxOffsetX: 0)
+        var viewportWidth: CGFloat
+
+        static let zero = StripScrollGeometry(offsetX: 0, maxOffsetX: 0, viewportWidth: 0)
     }
 
     private enum MultiSelectToolbarAction {
@@ -1750,7 +1752,8 @@ struct OverlayView: View {
             .onScrollGeometryChange(for: StripScrollGeometry.self) { geometry in
                 StripScrollGeometry(
                     offsetX: max(0, geometry.contentOffset.x),
-                    maxOffsetX: max(0, geometry.contentSize.width - geometry.containerSize.width)
+                    maxOffsetX: max(0, geometry.contentSize.width - geometry.containerSize.width),
+                    viewportWidth: geometry.containerSize.width
                 )
             } action: { _, geometry in
                 stripScrollGeometry = geometry
@@ -1766,20 +1769,14 @@ struct OverlayView: View {
                 handleHorizontalStripScroll(note)
             }
             .onChange(of: selection.cursorIndex) { oldIdx, newIdx in
-                guard let idx = newIdx, idx < items.count else { return }
-                let rendered = renderedIds.contains(items[idx].id)
-                let downward = (oldIdx ?? 0) < idx
-                let neighborIdx = downward ? idx + 1 : idx - 1
-                let neighborMissing = neighborIdx >= 0 && neighborIdx < items.count
-                    && !renderedIds.contains(items[neighborIdx].id)
-                guard !rendered || neighborMissing else { return }
-                // 滚动目标：边缘时滚动邻卡（露出下一张），否则滚动当前卡
-                let scrollId = neighborMissing ? items[neighborIdx].id : items[idx].id
+                guard let idx = newIdx, let offset = OverlayInteractionModel.stripNavigationOffset(
+                    from: oldIdx, to: idx, count: items.count,
+                    offsetX: stripScrollGeometry.offsetX,
+                    viewportWidth: stripScrollGeometry.viewportWidth,
+                    maxOffsetX: stripScrollGeometry.maxOffsetX
+                ) else { return }
                 withAnimation(.easeInOut(duration: UIConstants.Motion.fast)) {
-                    stripScrollPosition.scrollTo(
-                        id: scrollId,
-                        anchor: downward ? .trailing : .leading
-                    )
+                    stripScrollPosition.scrollTo(x: offset)
                 }
             }
         } else {
