@@ -150,7 +150,8 @@ Pastry/
 │       ├── SigningConfigurationTests.swift            # 打包 plist 的验证码 AutoFill 配置
 │       ├── StoreManagerTests.swift                    # 搜索、筛选、收藏、删除和自然语言搜索意图
 │       ├── UpdateCheckerTests.swift                   # 版本比较和下载验证
-│       └── UpdateInstallScriptBuilderTests.swift      # 安装脚本安全性
+│       ├── UpdateInstallScriptBuilderTests.swift      # 安装脚本安全性
+│       └── WatchdogTests.swift                        # 首次定时回调的线程隔离
 │
 ├── docs/
 │   ├── DEVELOPMENT.md                 # 开发、签名、部署和 mise

@@ -38,9 +38,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
             queue.async { [weak self] in self?.protectExistingReports() }
         }
 
-        timer = DispatchSource.makeTimerSource(queue: queue)
-        timer?.schedule(deadline: .now() + pingInterval, repeating: pingInterval)
-        timer?.setEventHandler { [weak self] in
+        timer = Self.makeTimer(queue: queue, interval: pingInterval) { [weak self] in
             self?.tick()
         }
         timer?.resume()
@@ -53,6 +51,15 @@ final class MainThreadWatchdog: @unchecked Sendable {
                 "hang_threshold_ms": String(Int(hangThreshold * 1_000))
             ]
         )
+    }
+
+    // Swift 6：在主线程注册，但回调必须在独立队列执行，不能继承 MainActor。
+    static func makeTimer(queue: DispatchQueue, interval: TimeInterval,
+                          tick: @escaping @Sendable () -> Void) -> DispatchSourceTimer {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler(handler: tick)
+        return timer
     }
 
     @MainActor func stop() {
