@@ -24,7 +24,7 @@ macOS 26+ 剪贴板管理器；SwiftPM + SwiftUI，使用 macOS 系统 SQLite3 �
 - 新增数据库公开方法保持完整加锁边界；旧库迁移必须保留失败恢复路径。
 - 诊断日志不得写入剪贴板正文、搜索词、完整 URL 或密钥，具体边界见[诊断说明](docs/DIAGNOSTICS.md)。
 
-<!-- workspace-policy:start hash=f754be81ffcd -->
+<!-- workspace-policy:start hash=5574af9497b9 -->
 ## 跨项目统一规则
 
 以下区块由私有 `workspace-meta` 生成；项目专属规则请写在区块外。
@@ -87,6 +87,7 @@ macOS 26+ 剪贴板管理器；SwiftPM + SwiftUI，使用 macOS 系统 SQLite3 �
 - [SWIFT-006] 安装应用内更新前必须校验目标 bundle id、预期版本和代码签名 designated requirement，不得只比较证书名称或 Team ID。
 - [SWIFT-007] 替换现有 App 前先备份旧版本；复制失败或安装后版本不符时恢复旧 App，并保留诊断日志和用户可见错误。
 - [SWIFT-008] 更新 helper 的日志和用户可见错误写入应用专属数据目录，不使用固定的世界可写临时路径；展示错误前限制读取大小，且不得包含凭据或用户内容。
+- [SWIFT-009] 正式版自动检查更新须静默进行，成功后至少间隔 24 小时；发现新版仅用菜单栏或窗口内标记提示，升级后清除。手动检查可跳过间隔，下载和安装须用户确认。开发版禁用正式更新，私有仓库保留 GitHub CLI 认证。
 
 ### 原生设置
 
