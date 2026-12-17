@@ -161,6 +161,28 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(UpdateChecker.lastKnownVersion(in: defaults), "1.24.0")
     }
 
+    func testLaunchCheckUsesSuccessfulCheckTimeAndIncludes24HourBoundary() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        XCTAssertTrue(UpdateChecker.isCheckDue(lastCheck: nil, now: now))
+        XCTAssertFalse(UpdateChecker.isCheckDue(lastCheck: now.addingTimeInterval(-86_399), now: now))
+        XCTAssertTrue(UpdateChecker.isCheckDue(lastCheck: now.addingTimeInterval(-86_400), now: now))
+    }
+
+    func testUpdateIndicatorRequiresNewerCachedVersionAndProductionBuild() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func available(_ current: String, dev: Bool = false) -> Bool {
+            UpdateChecker.hasAvailableUpdate(currentVersion: current, isDevBuild: dev, defaults: defaults)
+        }
+        XCTAssertFalse(available("1.9.0"))
+        defaults.set("v1.10.0", forKey: UserDefaultsKeys.lastCheckedVersion)
+        XCTAssertTrue(available("1.9.0"))
+        XCTAssertFalse(available("1.9.0", dev: true))
+        XCTAssertFalse(available("1.10.0"))
+        XCTAssertFalse(available("1.11.0"))
+    }
+
     func testDisplayVersionStripsLeadingV() {
         XCTAssertEqual(UpdateChecker.displayVersion("v1.2.3"), "1.2.3")
         XCTAssertEqual(UpdateChecker.displayVersion("vv1.2.3"), "1.2.3")

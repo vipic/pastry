@@ -6,6 +6,20 @@ final class UpdateSession: ObservableObject {
     @Published private(set) var state: UpdateState
     private(set) var result: UpdateChecker.UpdateResult?
     private var task: Task<Void, Never>?
+    private static var launchCheck: Task<UpdateChecker.CheckOutcome, Never>?
+
+    /// 启动检查不创建窗口。手动检查若恰好同时发生，复用同一次请求。
+    static func checkSilentlyOnLaunch() {
+        let checker = UpdateChecker.shared
+        guard !checker.isDevBuild, launchCheck == nil,
+              UpdateChecker.isCheckDue(lastCheck: checker.lastCheckDate, now: Date()) else { return }
+        launchCheck = Task {
+            defer { launchCheck = nil }
+            let outcome = await checker.checkOutcome()
+            MenuBarManager.shared.refreshUpdateIndicator()
+            return outcome
+        }
+    }
 
     init(error: String?) {
         state = error.map(UpdateState.error) ?? .checking
@@ -20,7 +34,13 @@ final class UpdateSession: ObservableObject {
         }
         state = .checking
         task = Task {
-            let outcome = await UpdateChecker.shared.checkOutcome(force: true)
+            let outcome: UpdateChecker.CheckOutcome
+            if let launchCheck = Self.launchCheck {
+                outcome = await launchCheck.value
+            } else {
+                outcome = await UpdateChecker.shared.checkOutcome(force: true)
+                MenuBarManager.shared.refreshUpdateIndicator()
+            }
             guard !Task.isCancelled else { return }
             switch outcome {
             case .updateAvailable(let available):

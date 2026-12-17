@@ -16,6 +16,7 @@ final class MenuBarManager: NSObject {
 
     private var statusItem: NSStatusItem!
     private var menu: NSMenu!
+    private var updatesItem: NSMenuItem?
 
     private override init() {
         super.init()
@@ -25,15 +26,13 @@ final class MenuBarManager: NSObject {
     func setup() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
-        buildMenu()
-
         if let button = statusItem.button {
             button.image = menuBarIcon()
             button.target = self
             button.action = #selector(statusItemClicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.toolTip = L10n["menu.status_tooltip"]
         }
+        buildMenu()
 
         NotificationCenter.default.addObserver(
             self,
@@ -85,6 +84,21 @@ final class MenuBarManager: NSObject {
             )
         )
         menu = result.menu
+        updatesItem = result.updatesItem
+        refreshUpdateIndicator()
+    }
+
+    @MainActor
+    func refreshUpdateIndicator() {
+        let available = UpdateChecker.hasAvailableUpdate(
+            currentVersion: AppVersion.displayCurrent, isDevBuild: UpdateChecker.shared.isDevBuild
+        )
+        updatesItem?.title = L10n[available ? "update.update_available" : "menu.check_updates"]
+        guard let button = statusItem?.button else { return }
+        button.imagePosition = available ? .imageLeft : .imageOnly
+        button.title = available ? "•" : ""
+        button.toolTip = L10n[available ? "menu.update_available_hint" : "menu.status_tooltip"]
+        button.setAccessibilityLabel(available ? L10n["menu.update_available_hint"] : "Pastry")
     }
 
     @MainActor
@@ -100,19 +114,13 @@ final class MenuBarManager: NSObject {
     @MainActor
     @objc private func languageDidChange() {
         buildMenu()
-        statusItem.button?.toolTip = L10n["menu.status_tooltip"]
     }
 
     // MARK: - 操作
 
     private func menuBarIcon() -> NSImage? {
-        let symbolName = isUpdateDevBuild ? "clipboard" : "doc.on.clipboard"
+        let symbolName = UpdateChecker.shared.isDevBuild ? "clipboard" : "doc.on.clipboard"
         return NSImage(systemSymbolName: symbolName, accessibilityDescription: "Pastry")
-    }
-
-    private var isUpdateDevBuild: Bool {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        return version.contains("-dev")
     }
 
     @MainActor

@@ -10,13 +10,17 @@ final class UpdateChecker: Sendable {
     private let log = PastryLogger(category: "update")
     private let session: URLSession
     private let lastCheckKey = UserDefaultsKeys.lastUpdateCheck
-    private let checkInterval: TimeInterval = 86_400 // 24 小时
     private static let maxDownloadBytes: Int64 = 300 * 1024 * 1024
+
+    static func isCheckDue(lastCheck: Date?, now: Date) -> Bool {
+        guard let lastCheck else { return true }
+        return now.timeIntervalSince(lastCheck) >= 86_400
+    }
 
     /// 当前 app 是否为开发版本
     var isDevBuild: Bool {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        return Self.isDevelopmentVersion(version)
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? AppVersion.current
+        return Bundle.main.bundleIdentifier == "com.nekutai.pastry.dev" || Self.isDevelopmentVersion(version)
     }
 
     static func isDevelopmentVersion(_ version: String) -> Bool {
@@ -131,13 +135,10 @@ final class UpdateChecker: Sendable {
         }
 
         let now = Date()
-        if !force {
-            let lastCheck = UserDefaults.standard.object(forKey: lastCheckKey) as? Date ?? .distantPast
-            if now.timeIntervalSince(lastCheck) < checkInterval {
-                outcome = "skipped_interval"
-                log.info("距上次检查不足 24 小时，跳过", event: "update.check.skipped_interval")
-                return .skipped
-            }
+        if !force && !Self.isCheckDue(lastCheck: lastCheckDate, now: now) {
+            outcome = "skipped_interval"
+            log.info("距上次检查不足 24 小时，跳过", event: "update.check.skipped_interval")
+            return .skipped
         }
 
         let releases: [ReleaseInfo]
@@ -195,6 +196,12 @@ final class UpdateChecker: Sendable {
     /// 上次完成检查的时间（Version 页展示用）。与写入方共用同一 key。
     var lastCheckDate: Date? {
         UserDefaults.standard.object(forKey: lastCheckKey) as? Date
+    }
+
+    static func hasAvailableUpdate(currentVersion: String, isDevBuild: Bool,
+                                   defaults: UserDefaults = .standard) -> Bool {
+        guard !isDevBuild, let latest = lastKnownVersion(in: defaults) else { return false }
+        return isNewer(tag: latest, than: currentVersion)
     }
 
     /// 缓存成功的检查结果（供 upToDate 页显示上次更新日志）

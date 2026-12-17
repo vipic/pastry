@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if DeveloperDiagnostics.shouldPresentLaunchWindows {
             showPendingUpdateErrorIfNeeded()
             showOnboardingIfNeeded()
+            UpdateSession.checkSilentlyOnLaunch()
         }
         diagnosticsLog.info(
             "应用完成启动",

@@ -2674,6 +2674,13 @@
         }
       }
     },
+    "menu.update_available_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Pastry 发现新版本，右键查看更新" } },
+        "en": { "stringUnit": { "state": "translated", "value": "A Pastry update is available. Right-click to view it." } }
+      }
+    },
     "menu.status_tooltip": {
       "extractionState": "manual",
       "localizations": {

@@ -10,8 +10,8 @@
 
 ## 更新数据流
 
-1. `checkOutcome` 区分 skipped、failed、upToDate 和 updateAvailable。非强制检查受 24 小时间隔限制；开发构建默认跳过，明确允许时可检查。
-2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。仅成功检查推进缓存。正式版菜单栏和通用设置显式打开同一个 `UpdateSession` 窗口并强制检查，开发版停用正式更新；失败时显示原因和手动下载入口，已是最新时从本次成功检查写入的 `cachedReleaseNotes()` 读取最新发布说明，内容为空则隐藏说明区，不提供安装按钮；有新版时展示说明，确认后才下载。更新说明正文固定为 140 pt，超出时在标题下方滚动。下载和安装准备期间复用同一滚动区。说明与按钮之间预留 32 pt，下载进度条居中叠放，百分比与操作按钮同行。关窗取消会话，取消的下载不进入安装。
+1. `checkOutcome` 区分 skipped、failed、upToDate 和 updateAvailable。正式版正常启动时由 `UpdateSession` 静默检查，距上次成功检查不足 24 小时则跳过。开发版、发布烟测和显式后台启动不发起启动检查。`MenuBarManager` 在初始化、语言切换及检查完成时比较缓存版本与当前版本，决定是否显示圆点和「发现新版本」。失败保留上次成功结果，启动检查不打开窗口或下载。
+2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。仅成功检查推进缓存。正式版菜单栏和通用设置显式打开同一个 `UpdateSession` 窗口并强制检查（若启动请求尚未完成则共用该请求），开发版停用正式更新；失败时显示原因和手动下载入口，已是最新时从本次成功检查写入的 `cachedReleaseNotes()` 读取最新发布说明，内容为空则隐藏说明区，不提供安装按钮；有新版时展示说明，确认后才下载。更新说明正文固定为 140 pt，超出时在标题下方滚动。下载和安装准备期间复用同一滚动区。说明与按钮之间预留 32 pt，下载进度条居中叠放，百分比与操作按钮同行。关窗取消会话，取消的下载不进入安装。
 3. `StreamingDownloadDelegate` 经 ephemeral URLSession 将 HTTPS 数据流写入独占创建的 `0600` 随机临时文件，按预计大小计算进度并执行字节上限。[UpdateIntegrity](../../Sources/Pastry/Utils/UpdateIntegrity.swift) 比对 GitHub Release 的同名 `.sha256`、文件名及大小，不匹配即删除下载并停止。此下载器不是预览模块的 `BoundedRemoteResourceLoader`。
 4. `applyUpdate` 用 `mkdtemp` 创建每次安装独立的 `0700` 临时目录，移入 DMG 后预检候选 App 签名，拒绝签名验证失败或 ad-hoc 包。预检或 helper 启动失败时由当前进程清理；成功交接后由 helper 的 EXIT trap 清理暂存文件和目录。
 5. `UpdateInstallScriptBuilder` 对外部路径做 shell quoting、限制版本字符串。生成的脚本直接作为参数交给 `/bin/bash`，不用临时脚本文件，不继承调用方的 shell 初始化环境；helper 在退出后再次挂载，检查正式 bundle ID、预期版本、签名和身份连续性。读不到旧 App 的 designated requirement 时直接拒绝更新（fail-closed），不退化为「只校验签名有效性」。

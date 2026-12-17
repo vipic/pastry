@@ -10,6 +10,7 @@ struct MenuBarMenuActions {
 
 struct MenuBarMenuBuildResult {
     let menu: NSMenu
+    let updatesItem: NSMenuItem
 }
 
 enum MenuBarMenuFactory {
@@ -66,7 +67,7 @@ enum MenuBarMenuFactory {
         )
         menu.addItem(quitItem)
 
-        return MenuBarMenuBuildResult(menu: menu)
+        return MenuBarMenuBuildResult(menu: menu, updatesItem: updatesItem)
     }
 
     private static func item(
