@@ -69,7 +69,7 @@ Vibe 的产物，但细节经过实际使用打磨。布局参考了 [Paste](htt
 ## 文档
 
 - [更新日志](CHANGELOG.md)：面向用户的版本说明。
-- [开发说明](docs/DEVELOPMENT.md)：本地构建、签名证书、调试部署、项目结构。
+- [开发说明](docs/DEVELOPMENT.md)：本地构建、经典外观兼容模式、签名证书、调试部署、项目结构。
 - [测试说明](docs/TESTING.md)：单测、覆盖率、快照、冒烟和性能检查。
 - [发布流程](docs/RELEASE.md)：版本号、DMG、GitHub Releases、自动更新排查。
 - [产品说明](docs/PRODUCT.md)：产品定位和功能细节。

@@ -87,6 +87,8 @@ if [ ! -f "$CONTENTS/Info.plist" ]; then
     <string>${DEV_VERSION}</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
+    <key>UIDesignRequiresCompatibility</key>
+    <true/>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
@@ -104,6 +106,8 @@ else
     /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Pastry Dev'" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${DEPLOY_HASH}" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${DEV_VERSION}" "$CONTENTS/Info.plist" 2>/dev/null
+    /usr/libexec/PlistBuddy -c "Add :UIDesignRequiresCompatibility bool true" "$CONTENTS/Info.plist" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Set :UIDesignRequiresCompatibility true" "$CONTENTS/Info.plist"
     # 已有 Info.plist：补上验证码 AutoFill 收口（不改 inode 的 Add/Set）
     /usr/libexec/PlistBuddy -c "Add :NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac bool true" "$CONTENTS/Info.plist" 2>/dev/null \
         || /usr/libexec/PlistBuddy -c "Set :NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac true" "$CONTENTS/Info.plist" 2>/dev/null

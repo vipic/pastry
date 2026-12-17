@@ -19,6 +19,8 @@
 
 ## 快速部署开发版
 
+开发版和正式版均在签名前将 `Info.plist` 的 `UIDesignRequiresCompatibility` 设为 `true`，请求系统使用经典控件外观。此开关作用于整个应用，不限于窗口红绿灯。验收时请同时查看设置窗口、更新窗口和其他原生控件。
+
 先准备稳定签名证书（下节「代码签名」）：`deploy.sh` 找不到 `Nekutai`（或 `CODESIGN_IDENTITY` 指定的证书）时会直接停止，不会退回 ad-hoc 签名。
 
 ```bash

@@ -210,6 +210,8 @@ cat > "$STAGING/$APP_NAME.app/Contents/Info.plist" << PLIST
     <string>$VERSION</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
+    <key>UIDesignRequiresCompatibility</key>
+    <true/>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
