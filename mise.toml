@@ -46,6 +46,10 @@ run = "node --test Tests/Scripts/coverage_gate.test.mjs"
 description = "离线检查文档链接、仓库边界与架构/ADR 索引"
 run = "swift scripts/check_docs.swift"
 
+[tasks."build:app"]
+description = "组装并签名正式 App，不安装、不启动"
+run = 'bash release.sh "$(scripts/next_version.sh --current)" --app-only'
+
 [tasks.deploy]
 description = "构建、签名并后台启动 Pastry Dev.app"
 run = "./deploy.sh"
@@ -92,7 +96,7 @@ run = "env PASTRY_NETWORK_TESTS=1 swift test --filter UpdateCheckerTests"
 
 [tasks."version:current"]
 description = "Print the latest release tag version"
-run = "git describe --tags --abbrev=0 2>/dev/null || echo 1.0.0"
+run = "scripts/next_version.sh --current"
 
 [tasks."version:next"]
 description = "Calculate the next SemVer version from commits since the latest tag"

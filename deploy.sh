@@ -61,7 +61,8 @@ echo "✅ .app bundle 已更新: $APP_DIR"
 # 5. 版本号（semver: tag-dev+hash）和 git hash
 command_log_stage "5-注入版本号"
 DEPLOY_HASH=$(cd "$PROJECT_DIR" && git rev-parse --short HEAD)
-LATEST_TAG=$(cd "$PROJECT_DIR" && git describe --tags --abbrev=0 2>/dev/null || echo "1.0.0")
+BUILD_NUMBER=$(git -C "$PROJECT_DIR" rev-list --count HEAD)
+LATEST_TAG=$("$PROJECT_DIR/scripts/next_version.sh" --current)
 DEV_VERSION="${LATEST_TAG}-dev+${DEPLOY_HASH}"
 
 # Info.plist — 首次创建模板，之后每次用 PlistBuddy 更新版本字段（不改变 inode → TCC 不丢）
@@ -82,7 +83,7 @@ if [ ! -f "$CONTENTS/Info.plist" ]; then
     <key>CFBundleDisplayName</key>
     <string>Pastry</string>
     <key>CFBundleVersion</key>
-    <string>${DEPLOY_HASH}</string>
+    <string>${BUILD_NUMBER}</string>
     <key>CFBundleShortVersionString</key>
     <string>${DEV_VERSION}</string>
     <key>LSMinimumSystemVersion</key>
@@ -104,7 +105,7 @@ else
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.nekutai.pastry.dev" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Set :CFBundleName 'Pastry Dev'" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Pastry Dev'" "$CONTENTS/Info.plist" 2>/dev/null
-    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${DEPLOY_HASH}" "$CONTENTS/Info.plist" 2>/dev/null
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${DEV_VERSION}" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Add :UIDesignRequiresCompatibility bool true" "$CONTENTS/Info.plist" 2>/dev/null \
         || /usr/libexec/PlistBuddy -c "Set :UIDesignRequiresCompatibility true" "$CONTENTS/Info.plist"

@@ -131,7 +131,7 @@ enum DeveloperDiagnostics {
     private static let log = Logger(subsystem: "com.nekutai.pastry", category: "diagnostics")
     private static let queue = DispatchQueue(label: "com.nekutai.pastry.diagnostics", qos: .utility)
     // 只在 queue 上访问；轮转前先一次性收紧该目录里已有的日志。
-    private static var protectedLogsDirectory: URL?
+    nonisolated(unsafe) private static var protectedLogsDirectory: URL?
     private static let usageFileName = "usage.json"
     private static let perfFileName = "perf.log"
     private static let runtimeFileName = "runtime.jsonl"
@@ -382,6 +382,7 @@ enum DeveloperDiagnostics {
 
     private static func prepareLogsDirectory(_ dir: URL) -> Bool {
         guard AppDirectories.ensureDirectory(dir, logCategory: "diagnostics") else { return false }
+        dispatchPrecondition(condition: .onQueue(queue))
         if protectedLogsDirectory == dir { return true }
         let names = [usageFileName, perfFileName, runtimeFileName] + (1...runtimeLogGenerationCount).map {
             "\(runtimeRotatedFilePrefix).\($0).jsonl"

@@ -1,11 +1,11 @@
-import CSQLCipher
+import SQLite3
 import CryptoKit
 import Darwin
 import Foundation
 import OSLog
 
 // MARK: - SQLite 数据库管理
-// 使用原生 sqlite3 API；vendored SQLCipher 仅作为带 FTS5 的 SQLite 引擎，数据库以明文保存。
+// 使用 macOS 系统 SQLite3 和 FTS5，数据库以明文保存。
 //
 // ⚠️ 线程安全由 NSRecursiveLock 保证（非 Sendable / nonisolated(unsafe) 压制 Swift 6 检查）。
 // 新增任何公开方法必须覆盖完整加锁边界；耗时的文件系统检查应先复制候选，再释放锁。

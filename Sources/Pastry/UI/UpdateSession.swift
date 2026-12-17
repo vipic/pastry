@@ -14,9 +14,13 @@ final class UpdateSession: ObservableObject {
     func check() {
         guard task == nil else { return }
         result = nil
+        guard !UpdateChecker.shared.isDevBuild else {
+            state = .error("开发版已停用正式更新，请通过开发部署命令更新。")
+            return
+        }
         state = .checking
         task = Task {
-            let outcome = await UpdateChecker.shared.checkOutcome(force: true, allowDevBuild: true)
+            let outcome = await UpdateChecker.shared.checkOutcome(force: true)
             guard !Task.isCancelled else { return }
             switch outcome {
             case .updateAvailable(let available):

@@ -3,9 +3,10 @@ import OSLog
 
 // MARK: - 应用图标与主题色提取
 // 缓存已查询的应用图标和颜色，避免重复 I/O
-final class AppIconProvider {
+// 跨线程共享的图标与色彩缓存使用线程安全的 NSCache。
+final class AppIconProvider: @unchecked Sendable {
 
-    nonisolated(unsafe) static let shared = AppIconProvider()
+    static let shared = AppIconProvider()
     private let log = Logger(subsystem: "com.nekutai.pastry", category: "appicon")
 
     private let iconCache = NSCache<NSString, NSImage>()

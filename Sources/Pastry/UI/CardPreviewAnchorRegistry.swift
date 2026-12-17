@@ -1,6 +1,7 @@
 import Cocoa
 
 /// 卡片 NSView 弱引用注册表，供键盘 Space 预览锚定 popover。
+@MainActor
 enum CardPreviewAnchorRegistry {
     private static let lock = NSLock()
     private static let anchors = NSMapTable<NSString, NSView>.weakToWeakObjects()

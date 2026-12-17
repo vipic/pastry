@@ -182,7 +182,7 @@ enum OverlayInteractionModel {
     }
 
     /// 便捷读取：`currentEvent` ∪ 实时修饰键。
-    static func readCardTapModifierFlags(currentEvent: NSEvent? = NSApp.currentEvent) -> (command: Bool, shift: Bool) {
+    @MainActor static func readCardTapModifierFlags(currentEvent: NSEvent? = NSApp.currentEvent) -> (command: Bool, shift: Bool) {
         cardTapModifierFlags(
             eventFlags: currentEvent?.modifierFlags ?? [],
             liveFlags: NSEvent.modifierFlags

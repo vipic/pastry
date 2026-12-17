@@ -1,6 +1,6 @@
 # 剪贴板采集与历史架构
 
-> 核对日期：2026-09-03；源码基线：`a5691d8`。静态实现快照，非真实剪贴板验收记录。存储选择见 [ADR-001：SQLite 裸 API vs CoreData/GRDB](../adr/001-sqlite-over-coredata.md) 和 [ADR-003：vendored SQLite 兼容引擎](../adr/003-vendored-sqlite-engine.md)。
+> 核对日期：2026-09-03；源码基线：`a5691d8`。静态实现快照，非真实剪贴板验收记录。存储选择见 [ADR-001：SQLite 裸 API vs CoreData/GRDB](../adr/001-sqlite-over-coredata.md) 和 [ADR-004：系统 SQLite3](../adr/004-system-sqlite.md)。
 
 ## 职责与边界
 
@@ -71,7 +71,7 @@ FTS 表通过 `clips` 的 INSERT、UPDATE、DELETE 触发器同步。外部内�
 
 ## 数据库与结构协调
 
-`clips.db` 使用明文 SQLite，启用 WAL、`synchronous=NORMAL` 和内存页缓存。SwiftPM 链接仓库内的 `libsqlcipher.a` 以固定 FTS5 能力。应用只打开普通 SQLite 数据库；如果已有文件不可读，在开启 WAL 或写入 schema 前停止初始化，保留原文件，也不会据此清理图片缓存。
+`clips.db` 使用明文 SQLite，启用 WAL、`synchronous=NORMAL` 和内存页缓存。SwiftPM 链接 macOS 系统 `libsqlite3`，全文搜索使用系统 FTS5。应用只打开普通 SQLite 数据库；如果已有文件不可读，在开启 WAL 或写入 schema 前停止初始化，保留原文件，也不会据此清理图片缓存。
 
 应用数据和图片缓存目录使用 `0700`，主数据库在 SQLite 打开前以 `0600` 独占创建或收紧已有文件权限；同时收紧已有 WAL、SHM 和回滚日志。新 SQLite sidecar 沿用主库权限；已有图片缓存也会收紧为 `0600`，新图片以 `0600` 原子写入。权限收紧不跟随符号链接或更改多重硬链接文件，也不删除旧备份。数据库访问由 `NSRecursiveLock` 保护。新增或修改任何公开数据库方法时必须保持完整的加锁边界，因为后台搜索会跨线程调用数据库。普通 schema 升级不维护递增版本分支：`DatabaseManager` 对照当前列定义，只在事务中补齐缺失列，再统一确保索引、语义表和 FTS 触发器存在。已有列直接跳过，因此部分完成的历史迁移可以恢复，也不会因重复 `ALTER TABLE` 每次启动都失败。
 

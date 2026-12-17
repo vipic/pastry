@@ -93,8 +93,8 @@ final class GlobalHotkeyManager: ObservableObject {
     @objc private func defaultsDidChange() {
         // UserDefaults.didChangeNotification 在发起变更的线程投递；后台线程写偏好会与主线程的
         // unregister()（快捷键录制中）并发操作同一组 Carbon 句柄，统一收敛到主线程。
-        DispatchQueue.main.async { [weak self] in
-            self?.reregister()
+        DispatchQueue.main.async {
+            GlobalHotkeyManager.shared.reregister()
         }
     }
 

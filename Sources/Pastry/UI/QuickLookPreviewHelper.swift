@@ -37,7 +37,7 @@ final class QLPreviewHelper: NSObject {
     }
 
     /// 以 popover 形式预览文件（三角指向源卡片，不影响面板 key 状态）
-    func showPreview(metadata: PreviewMetadata, from sourceView: NSView) {
+    @MainActor func showPreview(metadata: PreviewMetadata, from sourceView: NSView) {
         dismiss()
 
         self.currentMetadata = metadata

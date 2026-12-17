@@ -6,7 +6,8 @@ ADR 保存“为什么选择”，[架构索引](../architecture/README.md)保�
 
 - [ADR-001：SQLite 裸 API vs CoreData/GRDB](001-sqlite-over-coredata.md)
 - [ADR-002：NSPanel Overlay vs SwiftUI Window](002-nspanel-over-swiftui-window.md)
-- [ADR-003：vendored SQLite 兼容引擎](003-vendored-sqlite-engine.md)
+- [ADR-003：vendored SQLite 兼容引擎（已被替代）](003-vendored-sqlite-engine.md)
+- [ADR-004：系统 SQLite3](004-system-sqlite.md)
 
 ## 何时记录
 

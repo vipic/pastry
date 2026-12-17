@@ -21,19 +21,26 @@ struct SearchFieldAutofillSuppressor: NSViewRepresentable {
         Coordinator()
     }
 
-    final class Coordinator {
+    @MainActor final class Coordinator {
         weak var probe: ProbeView?
-        private var editingObserver: NSObjectProtocol?
+        private final class Observation {
+            var token: NSObjectProtocol?
+            deinit {
+                if let token { NotificationCenter.default.removeObserver(token) }
+            }
+        }
+        private let observation = Observation()
 
         func attach(probe: ProbeView) {
             self.probe = probe
-            if editingObserver == nil {
-                editingObserver = NotificationCenter.default.addObserver(
+            if observation.token == nil {
+                observation.token = NotificationCenter.default.addObserver(
                     forName: NSControl.textDidBeginEditingNotification,
                     object: nil,
                     queue: .main
                 ) { [weak self] note in
-                    self?.handleEditingBegan(note)
+                    guard let control = note.object as? NSTextField else { return }
+                    MainActor.assumeIsolated { self?.handleEditingBegan(control) }
                 }
             }
             suppressNearbyFields()
@@ -48,8 +55,8 @@ struct SearchFieldAutofillSuppressor: NSViewRepresentable {
             }
         }
 
-        private func handleEditingBegan(_ note: Notification) {
-            guard let control = note.object as? NSTextField,
+        private func handleEditingBegan(_ control: NSTextField) {
+            guard
                   let probe,
                   Self.nearbyTextFields(from: probe).contains(where: { $0 === control })
             else { return }
@@ -97,11 +104,7 @@ struct SearchFieldAutofillSuppressor: NSViewRepresentable {
             editor.writingToolsBehavior = .none
         }
 
-        deinit {
-            if let editingObserver {
-                NotificationCenter.default.removeObserver(editingObserver)
-            }
-        }
+
     }
 
     final class ProbeView: NSView {

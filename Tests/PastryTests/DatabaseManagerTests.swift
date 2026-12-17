@@ -1,5 +1,5 @@
 import XCTest
-import CSQLCipher
+import SQLite3
 @testable import Pastry
 
 // MARK: - DatabaseManager 测试套件

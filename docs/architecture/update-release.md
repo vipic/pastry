@@ -11,8 +11,8 @@
 ## 更新数据流
 
 1. `checkOutcome` 区分 skipped、failed、upToDate 和 updateAvailable。非强制检查受 24 小时间隔限制；开发构建默认跳过，明确允许时可检查。
-2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。仅成功检查推进缓存。菜单栏和通用设置显式打开同一个 `UpdateSession` 窗口并强制检查；失败时显示原因和手动下载入口，已是最新时从本次成功检查写入的 `cachedReleaseNotes()` 读取最新发布说明，内容为空则隐藏说明区，不提供安装按钮；有新版时展示说明，确认后才下载。更新说明正文固定为 140 pt，超出时在标题下方滚动。下载和安装准备期间复用同一滚动区。说明与按钮之间预留 32 pt，下载进度条居中叠放，百分比与操作按钮同行。关窗取消会话，取消的下载不进入安装。
-3. `StreamingDownloadDelegate` 经 ephemeral URLSession 将 HTTPS 数据流写入独占创建的 `0600` 随机临时文件，按预计大小计算进度并执行字节上限。此下载器不是预览模块的 `BoundedRemoteResourceLoader`。
+2. 从 GitHub 获取近期 Release，缓存说明并比较版本；新版本必须有 DMG asset，不能把“没有 DMG”当成已是最新。仅成功检查推进缓存。正式版菜单栏和通用设置显式打开同一个 `UpdateSession` 窗口并强制检查，开发版停用正式更新；失败时显示原因和手动下载入口，已是最新时从本次成功检查写入的 `cachedReleaseNotes()` 读取最新发布说明，内容为空则隐藏说明区，不提供安装按钮；有新版时展示说明，确认后才下载。更新说明正文固定为 140 pt，超出时在标题下方滚动。下载和安装准备期间复用同一滚动区。说明与按钮之间预留 32 pt，下载进度条居中叠放，百分比与操作按钮同行。关窗取消会话，取消的下载不进入安装。
+3. `StreamingDownloadDelegate` 经 ephemeral URLSession 将 HTTPS 数据流写入独占创建的 `0600` 随机临时文件，按预计大小计算进度并执行字节上限。[UpdateIntegrity](../../Sources/Pastry/Utils/UpdateIntegrity.swift) 比对 GitHub Release 的同名 `.sha256`、文件名及大小，不匹配即删除下载并停止。此下载器不是预览模块的 `BoundedRemoteResourceLoader`。
 4. `applyUpdate` 用 `mkdtemp` 创建每次安装独立的 `0700` 临时目录，移入 DMG 后预检候选 App 签名，拒绝签名验证失败或 ad-hoc 包。预检或 helper 启动失败时由当前进程清理；成功交接后由 helper 的 EXIT trap 清理暂存文件和目录。
 5. `UpdateInstallScriptBuilder` 对外部路径做 shell quoting、限制版本字符串。生成的脚本直接作为参数交给 `/bin/bash`，不用临时脚本文件，不继承调用方的 shell 初始化环境；helper 在退出后再次挂载，检查正式 bundle ID、预期版本、签名和身份连续性。读不到旧 App 的 designated requirement 时直接拒绝更新（fail-closed），不退化为「只校验签名有效性」。
 6. helper 先移动旧 App 为备份，再复制候选；复制失败或安装后版本错误时执行恢复路径。成功后删除备份、卸载 DMG 并重启 App。DMG 卸载失败（卷被 Finder/Spotlight 占用）不中断重启，属于尽力而为的收尾。
@@ -20,7 +20,7 @@
 
 ## 发布链与不变量
 
-- `mise run release -- <版本>` 经参数包装进入 `release.sh`；`publish` 在相同链路上增加远端操作。
+- `mise run release -- <版本>` 经参数包装进入 `release.sh`；`publish` 只校验当前提交已有的 `manifest.json` 和制品摘要，上传验收过的 DMG 和校验文件，不重建。
 - 正式制品生成前运行 `mise run check`，然后注入版本、编译、组装、签名、打包，并挂载最终 DMG 执行首次启动冒烟。布局直接写入可写卷，不创建 Finder 窗口；正式 bundle 通过 `open -g` 在后台启动；`release_smoke` 上下文禁止自动展示引导和更新错误窗口，避免发布链切换当前工作空间。
 - 开发 bundle ID 为 `com.nekutai.pastry.dev`，正式版为 `com.nekutai.pastry`；证书默认 `Nekutai`，可显式配置自己的稳定证书。密钥不属于仓库内容。
 - 发布要求 main 和干净工作区，版本 tag / Release 不静默覆盖。main 与 tag 使用原子推送；后续 Release 创建另有失败处理，不等于整个远端发布是单一事务。

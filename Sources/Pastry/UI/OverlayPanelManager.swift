@@ -359,7 +359,7 @@ final class OverlayPanelManager: @unchecked Sendable {
     nonisolated(unsafe) static var hotkeyFiredAt: CFAbsoluteTime?
 
     /// 进程内只预热一次（玻璃材质 / Hosting / 卡片首帧）
-    private static var didWarmupPipeline = false
+    @MainActor private static var didWarmupPipeline = false
 
     private static var isPerformanceLoggingEnabled: Bool {
         DeveloperDiagnostics.isEnabled

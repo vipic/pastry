@@ -4,7 +4,7 @@ import OSLog
 
 // MARK: - 更新检查器
 // 对接 GitHub Releases API，提供版本检查与二进制下载
-final class UpdateChecker {
+final class UpdateChecker: Sendable {
     static let shared = UpdateChecker()
 
     private let log = PastryLogger(category: "update")
@@ -250,7 +250,15 @@ final class UpdateChecker {
         let delegate = StreamingDownloadDelegate(expectedSize: expectedSize, onProgress: onProgress)
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
 
-        return try await delegate.download(from: url, using: session)
+        let file = try await delegate.download(from: url, using: session)
+        do {
+            try await UpdateIntegrity.verifyDownload(file, from: url, size: expectedSize)
+            try Task.checkCancellation()
+            return file
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
     }
 
     /// 更新 helper 的日志与错误文件位置（App 自己的数据目录，不是世界可写的 `/tmp`）。
@@ -519,7 +527,8 @@ final class UpdateChecker {
 }
 
 // MARK: - 下载进度代理
-private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate {
+// 每次下载独立实例，回调由 URLSession 串行派发。
+private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     private let onProgress: (@Sendable (Double) -> Void)?
     private let expectedSize: Int

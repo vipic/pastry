@@ -19,30 +19,19 @@ let package = Package(
     ],
     dependencies: [],
     targets: [
-        .target(
-            name: "CSQLCipher",
-            path: "Sources/CSQLCipher",
-            sources: ["include/shim.c"],
-            publicHeadersPath: "include",
-            linkerSettings: [
-                .unsafeFlags(["-LSources/CSQLCipher", "-lsqlcipher"]),
-                .linkedFramework("CoreFoundation"),
-                .linkedFramework("Security"),
-            ]
-        ),
         .executableTarget(
             name: "Pastry",
-            dependencies: ["CSQLCipher"],
             path: "Sources/Pastry",
             resources: [.process("Resources")],
             linkerSettings: [
+                .linkedLibrary("sqlite3"),
                 .linkedFramework("Security"),
                 .linkedFramework("EventKit"),
             ]
         ),
         .testTarget(
             name: "PastryTests",
-            dependencies: ["Pastry", "CSQLCipher"],
+            dependencies: ["Pastry"],
             path: "Tests/PastryTests"
         ),
         .executableTarget(
@@ -51,7 +40,5 @@ let package = Package(
             linkerSettings: [.linkedFramework("AppKit")]
         ),
     ],
-    // tools 6.0 后默认语言模式为 Swift 6；当前 toolchain 在 SendNonSendable
-    // 诊断中会崩溃，先显式钉 v5，待编译器修复后再开严格并发。
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )

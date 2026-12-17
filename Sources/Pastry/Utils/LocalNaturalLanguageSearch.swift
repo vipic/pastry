@@ -68,7 +68,7 @@ struct NaturalLanguageSearchIntent: Equatable, Sendable {
     }
 }
 
-protocol NaturalLanguageSearchInterpreting {
+protocol NaturalLanguageSearchInterpreting: Sendable {
     var availability: LocalLanguageModelAvailability { get }
 
     func interpret(

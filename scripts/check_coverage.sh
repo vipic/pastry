@@ -27,7 +27,7 @@ if ! summary="$(xcrun llvm-cov export \
   -format=text \
   "$binary" \
   -instr-profile "$profile" \
-  -ignore-filename-regex='Tests|Sources/CSQLCipher|Version.generated.swift' 2>&1)"; then
+  -ignore-filename-regex='Tests|Version.generated.swift' 2>&1)"; then
   echo "$summary" >&2
   echo "Coverage data is stale. Run scripts/check_coverage.sh immediately after: swift test --enable-code-coverage" >&2
   exit 1

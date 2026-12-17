@@ -59,7 +59,7 @@ mise run release -- 1.2.3
 产物在：
 
 ```text
-dist/Pastry-1.2.3.dmg
+dist/v1.2.3/Pastry-1.2.3.dmg
 ```
 
 ### DMG 背景生成提示词
@@ -81,8 +81,10 @@ Constraints: no words, no letters, no labels, no app icons, no folder icons, no 
 ## 发布到 GitHub Releases
 
 ```bash
-mise run release -- 1.2.3 --publish
+mise run publish -- 1.2.3
 ```
+
+发布不重新构建。`scripts/artifact.py` 记录最终 DMG 验收前后的 SHA-256，发布时核对 `manifest.json`、Git 提交、提交数量、签名配置和版本。`--allow-dirty` 制品仅写入 `dist/previews/`，不可发布。`version:current` 与 `version:next` 不含 v；破坏性变更、feat、fix/perf 分别递增主、次、补丁版本，其余不递增。
 
 发布模式要求：
 

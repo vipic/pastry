@@ -10,7 +10,7 @@ protocol LaunchAtLoginManaging {
 extension SMAppService: LaunchAtLoginManaging {}
 
 struct LaunchAtLoginManager {
-    static let shared = LaunchAtLoginManager(service: SMAppService.mainApp)
+    static var shared: Self { Self(service: SMAppService.mainApp) }
 
     let service: LaunchAtLoginManaging
 

@@ -17,16 +17,6 @@ Pastry/
 │   └── dmg-background@2x.png         # DMG Retina 背景
 │
 ├── Sources/
-│   ├── CSQLCipher/
-│   │   ├── libsqlcipher.a            # vendored SQLite 兼容静态库（含 FTS5）
-│   │   └── include/
-│   │       ├── module.modulemap      # SwiftPM C 模块定义
-│   │       ├── shim.c                # C 模块最小编译单元
-│   │       ├── shim.h                # SQLite C API 模块入口
-│   │       ├── sqlite3.h             # SQLite 主头文件
-│   │       ├── sqlite3ext.h          # SQLite 扩展接口
-│   │       └── sqlite_cfg.h          # 静态库构建配置头文件
-│   │
 │   ├── Pastry/
 │       ├── PastryApp.swift           # @main、AppDelegate、窗口和应用生命周期
 │       │
@@ -115,6 +105,7 @@ Pastry/
 │           ├── SoundFeedback.swift           # 复制、粘贴和无效操作声音
 │           ├── DeveloperDiagnostics.swift    # runtime、perf 和 usage 诊断日志
 │           ├── UpdateChecker.swift           # GitHub Release 查询、比较和下载
+│           ├── UpdateIntegrity.swift         # 校验正式 DMG 大小和 SHA-256
 │           ├── UpdateInstallScriptBuilder.swift # 更新安装 helper 脚本生成
 │           ├── LocalNaturalLanguageSearch.swift # Foundation Models 设备端搜索意图解析
 │           ├── LocalSemanticSearch.swift        # 语义标签、句向量召回与候选重排
@@ -178,9 +169,10 @@ Pastry/
 │   │   └── update-release.md           # 更新、安装和发布链路
 │   ├── adr/
 │   │   ├── README.md                         # 决策索引和维护约定
-│   │   ├── 001-sqlite-over-coredata.md       # SQLite/SQLCipher 架构决策
+│   │   ├── 001-sqlite-over-coredata.md       # SQLite C API 架构决策
 │   │   ├── 002-nspanel-over-swiftui-window.md # NSPanel 架构决策
-│   │   └── 003-vendored-sqlite-engine.md      # vendored SQLite 兼容引擎决策
+│   │   ├── 003-vendored-sqlite-engine.md      # 历史引擎决策，已被替代
+│   │   └── 004-system-sqlite.md               # 使用 macOS 系统 SQLite3
 │   └── screenshots/
 │       ├── icon.png                   # README 应用图标
 │       └── showcase.png               # README 主界面截图
@@ -197,6 +189,8 @@ Pastry/
 │   ├── coverage_gate.mjs               # 覆盖率数据校验与门槛判定
 │   ├── coverage-policy.json            # 逐文件业务与安全覆盖率下限
 │   ├── check_design_tokens.sh         # UI token 防回潮检查
+│   ├── artifact.py                    # 版本与正式制品验收记录
+│   ├── lib/release_version.sh         # 编译前注入版本，退出前恢复原文件
 │   ├── next_version.sh                # Conventional Commits → SemVer
 │   ├── verify_release.sh              # 正式 App 结构、版本和签名检查
 │   ├── release_smoke.sh               # 挂载、复制并首次启动正式 DMG

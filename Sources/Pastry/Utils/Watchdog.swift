@@ -3,7 +3,8 @@ import OSLog
 
 // MARK: - 主线程看门狗
 // 后台线程周期性 ping 主线程，超时无响应则自动 sample 进程并写堆栈到文件
-final class MainThreadWatchdog {
+// 定时器生命周期由主线程管理；跨线程的响应时间与采样时间受 lock 保护。
+final class MainThreadWatchdog: @unchecked Sendable {
 
     static let shared = MainThreadWatchdog()
 
@@ -28,10 +29,10 @@ final class MainThreadWatchdog {
             && AppDirectories.ensureDirectory(dumpDir, logCategory: "watchdog")
     }
 
-    func start() {
+    @MainActor func start() {
         guard timer == nil else { return }
 
-        lastPong = Date()
+        lock.withLock { lastPong = Date() }
         let queue = DispatchQueue(label: "com.nekutai.pastry.watchdog")
         if dumpDirectoryReady {
             queue.async { [weak self] in self?.protectExistingReports() }
@@ -54,7 +55,7 @@ final class MainThreadWatchdog {
         )
     }
 
-    func stop() {
+    @MainActor func stop() {
         timer?.cancel()
         timer = nil
     }

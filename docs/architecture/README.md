@@ -26,7 +26,8 @@
 
 - [ADR-001：SQLite 裸 API vs CoreData/GRDB](../adr/001-sqlite-over-coredata.md)
 - [ADR-002：NSPanel Overlay vs SwiftUI Window](../adr/002-nspanel-over-swiftui-window.md)
-- [ADR-003：vendored SQLite 兼容引擎](../adr/003-vendored-sqlite-engine.md)
+- [ADR-003：历史引擎决策，已被替代](../adr/003-vendored-sqlite-engine.md)
+- [ADR-004：系统 SQLite3](../adr/004-system-sqlite.md)
 
 ADR 解释“为什么这样选择”；模块文档只描述当前仍成立的实现和约束。
 

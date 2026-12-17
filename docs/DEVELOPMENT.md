@@ -5,17 +5,11 @@
 ## 环境要求
 
 - macOS 26+
-- Swift 6.0+（`Package.swift` tools-version 6.0；语言模式暂钉 Swift 5，见包清单注释）
+- Swift 6.0+（`Package.swift` tools-version 6.0；语言模式 Swift 6）
 - Xcode Command Line Tools
 - mise（统一任务入口；先用 `mise tasks` 查看命令）
 
-项目不依赖第三方包管理下载；带 FTS5 的 SQLite 兼容静态库已 vendored 到仓库内。
-
-### SQLite 兼容静态库维护边界
-
-`Sources/CSQLCipher/libsqlcipher.a` 是随仓库提供的 SQLite 兼容引擎，用于固定 FTS5 能力；应用只使用明文 SQLite。日常 clone、编译和测试不需要重新生成此静态库，也不需要个人代理配置。
-
-仓库目前没有经过核验的、可重现该二进制的独立构建任务。不要把历史构建命令当作已验证配方。更新前需要补齐源码版本与校验值、目标架构、SDK、编译标志和可重复运行的 mise 任务，并同步更新头文件；必须保留 FTS5 能力。更新后运行 `mise run check`，重点检查明文数据库、结构协调及 FTS5 测试。选择依据及这一维护代价见 [ADR-003](adr/003-vendored-sqlite-engine.md)。
+使用 macOS 自带的 SQLite3 和 FTS5，无需额外安装数据库或下载第三方包。更换 SDK 或调整最低系统时，运行 `mise run test -- --filter DatabaseManagerTests` 检查明文库重开、旧结构修复及全文搜索，再执行 `mise run check`。详见 [ADR-004](adr/004-system-sqlite.md)。
 
 ## 快速部署开发版
 

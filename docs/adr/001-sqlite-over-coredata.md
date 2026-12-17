@@ -15,7 +15,7 @@
 使用 SQLite C API (`sqlite3`) 直接操作。
 
 ## 理由
-- **零包管理依赖** — 数据层不依赖 ORM；当前链接随仓库提交的兼容引擎，原因见 [ADR-003](003-vendored-sqlite-engine.md)
+- **零包管理依赖** — 数据层不依赖 ORM；直接链接系统 SQLite3，见 [ADR-004](004-system-sqlite.md)
 - **完全控制** — 手写 SQL 和迁移逻辑，不依赖 ORM 的隐式行为，适合项目规模
 - **FTS5 天然支持** — SQLite 内置全文搜索，`MATCH` 查询直接可用，无需额外索引层
 - **性能足够** — < 5,000 条记录，WAL 模式写入，毫秒级响应
@@ -31,4 +31,4 @@
 
 ## 实现说明
 
-当前实现仍保持裸 SQLite C API，为固定 FTS5 能力而链接仓库内的静态兼容引擎，见 [ADR-003](003-vendored-sqlite-engine.md)。这个变化没有改变本 ADR 对数据访问层的选择。
+当前实现仍保持裸 SQLite C API，底层引擎由 [ADR-003](003-vendored-sqlite-engine.md) 的静态兼容库切换为 [ADR-004](004-system-sqlite.md) 的系统 SQLite3。这个变化没有改变本 ADR 对数据访问层的选择。
