@@ -270,7 +270,8 @@ fi
 DMG_SIZE_KB=$(du -sk "$DMG_SRC" | cut -f1)
 DMG_SIZE_MB=$(( (DMG_SIZE_KB + 1023) / 1024 + 8 ))
 
-command_log_run_tail hdiutil_create 1 hdiutil create -volname "$APP_NAME" \
+# 与 Finder 的 AliasRecord v2 一致，使用具有稳定 32 位目录和文件编号的 HFS+ 卷。
+command_log_run_tail hdiutil_create 1 hdiutil create -volname "$APP_NAME" -fs HFS+ \
     -srcfolder "$DMG_SRC" \
     -ov -format UDRW \
     -size ${DMG_SIZE_MB}m \
